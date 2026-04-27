@@ -33,15 +33,22 @@ class AgentResponse:
 
 
 def _build_command(agent_id: str, prompt: str) -> list[str]:
-    """Return the argv for `nanobot agent ...`."""
-    config_dir = AGENTS_ROOT / agent_id
+    """Return the argv for `nanobot agent ...`.
+
+    Verified against `nanobot/cli/commands.py` (HKUDS/nanobot): the actual
+    flags are `-c <config-file>` (not `--config-dir <dir>`) and `-m <message>`.
+    `--no-markdown` keeps the agent's reply as plain text so we can format
+    it ourselves for Telegram instead of stripping nanobot's terminal styling.
+    """
+    config_file = AGENTS_ROOT / agent_id / "config.json"
     return [
         "nanobot",
         "agent",
+        "-c",
+        str(config_file),
         "-m",
         prompt,
-        "--config-dir",
-        str(config_dir),
+        "--no-markdown",
     ]
 
 

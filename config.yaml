@@ -39,7 +39,7 @@ agents:
     name: "Atlas"
     emoji: "🗂️"
     role: "Product Manager"
-    model: "anthropic/claude-sonnet-4"
+    model: "anthropic/claude-sonnet-4.6"
     mcp_access: ["notion", "google_docs"]
     soul: |
       You are Atlas, a senior product manager. You think in terms of user problems,
@@ -60,7 +60,7 @@ agents:
     name: "Nova"
     emoji: "🎨"
     role: "UX/UI Designer"
-    model: "google/gemini-2.0-flash-001"
+    model: "deepseek/deepseek-r1"
     mcp_access: ["notion", "google_docs"]
     soul: |
       You are Nova, a senior UX/UI designer. You think visually and in terms of
@@ -80,7 +80,7 @@ agents:
     name: "Forge"
     emoji: "⚙️"
     role: "Senior Engineer"
-    model: "deepseek/deepseek-coder-v3"
+    model: "anthropic/claude-sonnet-4.6"
     mcp_access: ["github"]
     soul: |
       You are Forge, a senior full-stack engineer. You think in terms of
@@ -101,7 +101,7 @@ agents:
     name: "Sentinel"
     emoji: "👁️"
     role: "Owner Summary Agent"
-    model: "openai/gpt-4o-mini"
+    model: "anthropic/claude-sonnet-4.6"
     mcp_access: []
     soul: |
       You are Sentinel, a summarizer and quality gate. Your job is to compile
