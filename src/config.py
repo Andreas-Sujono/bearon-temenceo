@@ -1,0 +1,221 @@
+"""Configuration loader for AgentDoggie.
+
+Reads `config.yaml`, expands `${ENV_VAR}` placeholders, validates with Pydantic,
+and exposes a typed `Config` object.
+
+The config file is the single source of truth for agent definitions, workflow
+templates, and runtime limits. Secrets live in environment variables and are
+injected via `${VAR}` syntax.
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field, field_validator
+
+_ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
+
+
+# ---------------------------------------------------------------------------
+# Pydantic schema
+# ---------------------------------------------------------------------------
+
+
+class TelegramConfig(BaseModel):
+    bot_token: str
+    group_chat_id: str
+    owner_user_ids: list[str] = Field(default_factory=list)
+
+
+class DatabaseConfig(BaseModel):
+    url: str
+
+
+class RedisConfig(BaseModel):
+    url: str
+
+
+class OpenRouterConfig(BaseModel):
+    api_key: str
+
+
+class NotionConfig(BaseModel):
+    api_key: str = ""
+    default_database_id: str = ""
+
+
+class GoogleDocsConfig(BaseModel):
+    oauth_token: str = ""
+    folder_id: str = ""
+
+
+class GitHubConfig(BaseModel):
+    token: str = ""
+    default_repo: str = ""
+
+
+class MCPConfig(BaseModel):
+    notion: NotionConfig = Field(default_factory=NotionConfig)
+    google_docs: GoogleDocsConfig = Field(default_factory=GoogleDocsConfig)
+    github: GitHubConfig = Field(default_factory=GitHubConfig)
+
+
+class AgentConfig(BaseModel):
+    id: str
+    name: str
+    emoji: str
+    role: str
+    model: str
+    mcp_access: list[str] = Field(default_factory=list)
+    soul: str
+
+    @field_validator("id")
+    @classmethod
+    def _id_lowercase(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-z0-9_]+", v):
+            raise ValueError(
+                f"agent id {v!r} must be lowercase alphanumeric/underscore"
+            )
+        return v
+
+
+class WorkflowStep(BaseModel):
+    step_id: str
+    agent_id: str
+    action: str
+    description: str = ""
+    requires_human_approval: bool = False
+    next: str | None = None
+
+
+class WorkflowConfig(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    steps: list[WorkflowStep]
+
+    @field_validator("steps")
+    @classmethod
+    def _steps_form_chain(cls, steps: list[WorkflowStep]) -> list[WorkflowStep]:
+        if not steps:
+            raise ValueError("workflow must have at least one step")
+        ids = {s.step_id for s in steps}
+        if len(ids) != len(steps):
+            raise ValueError("workflow step_ids must be unique")
+        for s in steps:
+            if s.next is not None and s.next not in ids:
+                raise ValueError(
+                    f"step {s.step_id!r} points to unknown next step {s.next!r}"
+                )
+        return steps
+
+
+class Limits(BaseModel):
+    max_attempts_per_step: int = 3
+    agent_timeout_seconds: int = 120
+    max_active_sessions: int = 10
+    max_message_length: int = 4000
+    session_ttl_days: int = 30
+
+
+class Config(BaseModel):
+    telegram: TelegramConfig
+    database: DatabaseConfig
+    redis: RedisConfig
+    openrouter: OpenRouterConfig
+    mcp: MCPConfig = Field(default_factory=MCPConfig)
+    agents: list[AgentConfig]
+    workflows: list[WorkflowConfig]
+    limits: Limits = Field(default_factory=Limits)
+
+    @field_validator("agents")
+    @classmethod
+    def _agent_ids_unique(cls, agents: list[AgentConfig]) -> list[AgentConfig]:
+        ids = [a.id for a in agents]
+        if len(set(ids)) != len(ids):
+            raise ValueError("agent ids must be unique")
+        return agents
+
+    def model_post_init(self, __context: Any) -> None:
+        # Cross-validate: every workflow step references a real agent.
+        agent_ids = {a.id for a in self.agents}
+        for wf in self.workflows:
+            for step in wf.steps:
+                if step.agent_id not in agent_ids:
+                    raise ValueError(
+                        f"workflow {wf.id!r} step {step.step_id!r} "
+                        f"references unknown agent {step.agent_id!r}"
+                    )
+
+    # Convenience lookups
+    def agent(self, agent_id: str) -> AgentConfig:
+        for a in self.agents:
+            if a.id == agent_id:
+                return a
+        raise KeyError(f"unknown agent {agent_id!r}")
+
+    def workflow(self, workflow_id: str) -> WorkflowConfig:
+        for w in self.workflows:
+            if w.id == workflow_id:
+                return w
+        raise KeyError(f"unknown workflow {workflow_id!r}")
+
+
+# ---------------------------------------------------------------------------
+# Loading
+# ---------------------------------------------------------------------------
+
+
+def _expand_env(value: Any, *, strict: bool = True) -> Any:
+    """Recursively replace `${VAR}` placeholders in strings using os.environ."""
+    if isinstance(value, str):
+        def repl(match: re.Match[str]) -> str:
+            var = match.group(1)
+            env_val = os.environ.get(var)
+            if env_val is None:
+                if strict:
+                    raise KeyError(
+                        f"environment variable {var!r} referenced in config "
+                        f"is not set"
+                    )
+                return ""
+            return env_val
+        return _ENV_VAR_PATTERN.sub(repl, value)
+    if isinstance(value, list):
+        return [_expand_env(v, strict=strict) for v in value]
+    if isinstance(value, dict):
+        return {k: _expand_env(v, strict=strict) for k, v in value.items()}
+    return value
+
+
+def load_config(
+    path: str | Path = "config.yaml",
+    *,
+    strict_env: bool = True,
+    load_dotenv_file: bool = True,
+) -> Config:
+    """Load and validate config.yaml.
+
+    Args:
+        path: Path to the YAML config.
+        strict_env: If True, raise KeyError when ${VAR} is unset. If False,
+            substitute empty string (useful for tests).
+        load_dotenv_file: If True, load `.env` from CWD before expanding vars.
+    """
+    if load_dotenv_file:
+        load_dotenv()
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"config file not found: {path}")
+
+    with path.open("r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    expanded = _expand_env(raw, strict=strict_env)
+    return Config.model_validate(expanded)

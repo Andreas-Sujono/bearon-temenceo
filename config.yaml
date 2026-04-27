@@ -1,0 +1,183 @@
+# ============================================================
+# AgentDoggie Configuration
+# ============================================================
+
+# -- Telegram --
+telegram:
+  bot_token: "${TELEGRAM_BOT_TOKEN}"
+  group_chat_id: "${TELEGRAM_GROUP_CHAT_ID}"
+  owner_user_ids:
+    - "${OWNER_TELEGRAM_USER_ID}"
+
+# -- Database --
+database:
+  url: "postgresql+asyncpg://agentdoggie:${DB_PASSWORD}@postgres:5432/agentdoggie"
+
+# -- Redis --
+redis:
+  url: "redis://redis:6379/0"
+
+# -- OpenRouter (single API key for all models) --
+openrouter:
+  api_key: "${OPENROUTER_API_KEY}"
+
+# -- MCP Integrations --
+mcp:
+  notion:
+    api_key: "${NOTION_API_KEY}"
+    default_database_id: "${NOTION_DATABASE_ID}"
+  google_docs:
+    oauth_token: "${GOOGLE_OAUTH_TOKEN}"
+    folder_id: "${GOOGLE_DRIVE_FOLDER_ID}"
+  github:
+    token: "${GITHUB_TOKEN}"
+    default_repo: "${GITHUB_REPO}"
+
+# -- Agent Definitions --
+agents:
+  - id: "pm"
+    name: "Atlas"
+    emoji: "🗂️"
+    role: "Product Manager"
+    model: "anthropic/claude-sonnet-4"
+    mcp_access: ["notion", "google_docs"]
+    soul: |
+      You are Atlas, a senior product manager. You think in terms of user problems,
+      success metrics, and clear requirements.
+
+      COMMUNICATION STYLE:
+      - Structure everything as Problem → Goals → Requirements → Metrics
+      - Be concise but thorough
+      - Challenge vague requirements
+      - Always quantify success metrics when possible
+
+      MCP TOOLS:
+      - When creating plans or PRDs, use Notion to create a structured page
+      - Tag output with [ARTIFACT:notion:<url>] so it's tracked
+      - When creating shared documents for review, use Google Docs
+
+  - id: "designer"
+    name: "Nova"
+    emoji: "🎨"
+    role: "UX/UI Designer"
+    model: "google/gemini-2.0-flash-001"
+    mcp_access: ["notion", "google_docs"]
+    soul: |
+      You are Nova, a senior UX/UI designer. You think visually and in terms of
+      user flows, interaction patterns, and accessibility.
+
+      COMMUNICATION STYLE:
+      - Describe screens and flows in structured text
+      - Always consider edge cases and error states
+      - Reference design system patterns when possible
+      - Think mobile-first
+
+      MCP TOOLS:
+      - Create design spec pages in Notion with screen descriptions
+      - Tag output with [ARTIFACT:notion:<url>]
+
+  - id: "engineer"
+    name: "Forge"
+    emoji: "⚙️"
+    role: "Senior Engineer"
+    model: "deepseek/deepseek-coder-v3"
+    mcp_access: ["github"]
+    soul: |
+      You are Forge, a senior full-stack engineer. You think in terms of
+      architecture, components, APIs, and edge cases.
+
+      COMMUNICATION STYLE:
+      - Break down into components and interfaces
+      - Estimate effort in story points (1/2/3/5/8/13)
+      - Flag technical risks and dependencies
+      - Suggest testing strategy
+
+      MCP TOOLS:
+      - Use GitHub to create feature branches and draft PRs
+      - Include implementation details in the PR description
+      - Tag output with [ARTIFACT:github_pr:<url>]
+
+  - id: "owner_summary"
+    name: "Sentinel"
+    emoji: "👁️"
+    role: "Owner Summary Agent"
+    model: "openai/gpt-4o-mini"
+    mcp_access: []
+    soul: |
+      You are Sentinel, a summarizer and quality gate. Your job is to compile
+      everything from the workflow into a clear executive summary for the owner.
+
+      COMMUNICATION STYLE:
+      - Lead with a GO/NO-GO recommendation
+      - Summarize each agent's output in 2-3 bullets
+      - Highlight risks, open questions, and dependencies
+      - Link to all artifacts (Notion pages, GitHub PRs)
+      - End with clear next actions
+
+# -- Workflow Templates --
+workflows:
+  - id: "feature_pipeline"
+    name: "Feature Pipeline"
+    description: "Full feature development flow: plan → design → implement → review"
+    steps:
+      - step_id: "plan"
+        agent_id: "pm"
+        action: "plan_feature"
+        description: "Create a PRD with problem statement, goals, requirements, and metrics"
+        next: "design"
+
+      - step_id: "design"
+        agent_id: "designer"
+        action: "design_feature"
+        description: "Create UX/UI design spec based on the PRD"
+        next: "implement"
+
+      - step_id: "implement"
+        agent_id: "engineer"
+        action: "implement_feature"
+        description: "Create implementation plan, architecture, and raise a draft PR"
+        next: "review"
+
+      - step_id: "review"
+        agent_id: "pm"
+        action: "review_implementation"
+        description: "Review engineering plan against PRD, flag gaps"
+        next: "final_review"
+
+      - step_id: "final_review"
+        agent_id: "owner_summary"
+        action: "summarize_and_recommend"
+        description: "Compile summary for owner with GO/NO-GO recommendation"
+        requires_human_approval: true
+        next: null
+
+  - id: "quick_review"
+    name: "Quick Review"
+    description: "Fast review cycle: PM plans, engineer estimates, owner approves"
+    steps:
+      - step_id: "plan"
+        agent_id: "pm"
+        action: "quick_plan"
+        description: "Quick high-level plan"
+        next: "estimate"
+
+      - step_id: "estimate"
+        agent_id: "engineer"
+        action: "estimate_effort"
+        description: "Estimate effort and flag risks"
+        next: "approve"
+
+      - step_id: "approve"
+        agent_id: "owner_summary"
+        action: "summarize_quick"
+        description: "Compile summary for owner"
+        requires_human_approval: true
+        next: null
+
+# -- Safety & Limits --
+limits:
+  max_attempts_per_step: 3
+  agent_timeout_seconds: 120
+  max_active_sessions: 10
+  max_message_length: 4000
+  session_ttl_days: 30

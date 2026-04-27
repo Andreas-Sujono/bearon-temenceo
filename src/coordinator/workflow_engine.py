@@ -1,0 +1,323 @@
+"""Workflow state machine.
+
+Drives a session from one step to the next: looks up the next agent, builds
+context from previous step outputs, invokes Nanobot, persists the response,
+and either advances to the next step, pauses for human approval, or marks the
+session complete.
+
+Long-running execution is launched as a background asyncio task by the
+caller (`/start`, workflow trigger, or approval handler), so command handlers
+return immediately and the workflow streams updates into the group chat.
+
+Crash recovery, attempt counters, and `/redo` `/skip` come in Milestone 4.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from telegram import Bot
+from telegram.constants import ParseMode
+
+from src.agents.worker import AgentError, AgentResponse, invoke_agent
+from src.config import Config
+from src.coordinator.formatter import (
+    format_agent_error,
+    format_agent_thinking,
+    format_session_complete,
+    format_step_response,
+    format_waiting_approval,
+)
+from src.database import repository as repo
+from src.database.models import (
+    Agent,
+    MessageRole,
+    Session,
+    SessionStatus,
+    WorkflowTemplate,
+)
+from src.utils.logger import get_logger
+
+log = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Step definitions (workflow_templates.steps is JSONB)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StepDef:
+    step_id: str
+    agent_id: str
+    action: str
+    description: str
+    requires_human_approval: bool
+    next: str | None
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "StepDef":
+        return cls(
+            step_id=d["step_id"],
+            agent_id=d["agent_id"],
+            action=d.get("action", ""),
+            description=d.get("description", ""),
+            requires_human_approval=bool(d.get("requires_human_approval", False)),
+            next=d.get("next"),
+        )
+
+
+def _find_step(workflow: WorkflowTemplate, step_id: str) -> StepDef | None:
+    for s in workflow.steps:
+        if s.get("step_id") == step_id:
+            return StepDef.from_dict(s)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Context building
+# ---------------------------------------------------------------------------
+
+
+async def build_agent_context(
+    session: Session, step: StepDef
+) -> str:
+    """Compose the prompt the Nanobot worker will receive for this step.
+
+    Includes session metadata, prior completed steps' outputs, and the
+    current task description. The agent's SOUL prompt is loaded by Nanobot
+    from `agents/<id>/SOUL.md`, so we don't include it here.
+    """
+    prior = await repo.get_completed_steps(session.id)
+
+    parts: list[str] = []
+    parts.append(f"# Session: {session.title} (#{session.id})")
+    parts.append(f"# Workflow: {session.workflow_id}")
+    parts.append(f"# Current step: {step.step_id}")
+    parts.append("")
+
+    if prior:
+        parts.append("## Previous step outputs:")
+        for prev in prior:
+            parts.append(f"\n### {prev.step_id} (by {prev.agent_id})")
+            if prev.output_response:
+                parts.append(prev.output_response)
+            if prev.output_artifacts:
+                parts.append(
+                    f"_artifacts: {json.dumps(prev.output_artifacts)}_"
+                )
+        parts.append("")
+
+    parts.append(f"## Your task ({step.step_id}):")
+    parts.append(step.description or step.action or "Proceed with this step.")
+
+    return "\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Step execution result
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StepOutcome:
+    """What the engine should do after running a single step."""
+
+    advance_to: str | None  # step_id to run next, or None
+    paused: bool = False    # if True, stop the run loop (awaiting human / failed)
+
+
+# ---------------------------------------------------------------------------
+# Main run loop
+# ---------------------------------------------------------------------------
+
+
+async def run_session_from(
+    session_id: str,
+    starting_step_id: str,
+    *,
+    bot: Bot,
+    chat_id: int | str,
+    config: Config,
+) -> None:
+    """Execute steps starting at `starting_step_id` until the workflow ends,
+    pauses for human approval, or fails.
+
+    This is the function that should be wrapped in `asyncio.create_task` by
+    the caller. It owns its own error handling — exceptions are caught and
+    surfaced to the chat rather than bubbling up.
+    """
+    current_step_id: str | None = starting_step_id
+    while current_step_id is not None:
+        try:
+            outcome = await _execute_step(
+                session_id=session_id,
+                step_id=current_step_id,
+                bot=bot,
+                chat_id=chat_id,
+                config=config,
+            )
+        except Exception as exc:
+            # Defensive: anything we forgot to handle inside _execute_step.
+            log.exception("workflow_engine_unhandled", session_id=session_id)
+            await bot.send_message(
+                chat_id=chat_id,
+                text=f"❌ Workflow `{session_id}` crashed: `{exc}`",
+                parse_mode=ParseMode.MARKDOWN,
+            )
+            await repo.update_session_status(session_id, SessionStatus.FAILED)
+            return
+
+        if outcome.paused:
+            return
+        current_step_id = outcome.advance_to
+
+
+# ---------------------------------------------------------------------------
+# Single-step execution
+# ---------------------------------------------------------------------------
+
+
+async def _execute_step(
+    *,
+    session_id: str,
+    step_id: str,
+    bot: Bot,
+    chat_id: int | str,
+    config: Config,
+) -> StepOutcome:
+    session = await repo.get_session(session_id)
+    if session is None:
+        log.warning("execute_step_missing_session", session_id=session_id)
+        return StepOutcome(advance_to=None, paused=True)
+
+    workflow = await repo.get_workflow(session.workflow_id) if session.workflow_id else None
+    if workflow is None:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=f"❌ Session `{session_id}` references missing workflow.",
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        await repo.update_session_status(session_id, SessionStatus.FAILED)
+        return StepOutcome(advance_to=None, paused=True)
+
+    step_def = _find_step(workflow, step_id)
+    if step_def is None:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=f"❌ Step `{step_id}` not found in workflow `{workflow.id}`.",
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        await repo.update_session_status(session_id, SessionStatus.FAILED)
+        return StepOutcome(advance_to=None, paused=True)
+
+    agent = await repo.get_agent(step_def.agent_id)
+    if agent is None:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=f"❌ Step `{step_id}` references missing agent `{step_def.agent_id}`.",
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        await repo.update_session_status(session_id, SessionStatus.FAILED)
+        return StepOutcome(advance_to=None, paused=True)
+
+    # Persist the in-progress state before invoking the model.
+    step_record = await repo.get_or_create_step(
+        session_id=session_id, step_id=step_id, agent_id=agent.id
+    )
+    await repo.mark_step_in_progress(step_record.id)
+    await repo.update_session_current_step(session_id, step_id)
+
+    # Tell the chat what's happening.
+    await bot.send_message(
+        chat_id=chat_id,
+        text=format_agent_thinking(agent, step_id),
+    )
+
+    prompt = await build_agent_context(session, step_def)
+
+    # --- Invoke the agent ---
+    try:
+        response: AgentResponse = await invoke_agent(
+            agent.id, prompt, timeout=config.limits.agent_timeout_seconds
+        )
+    except AgentError as exc:
+        log.warning(
+            "step_failed",
+            session_id=session_id,
+            step_id=step_id,
+            error=str(exc),
+        )
+        await repo.mark_step_failed(step_record.id, str(exc))
+        await repo.update_session_status(session_id, SessionStatus.PAUSED)
+        await bot.send_message(
+            chat_id=chat_id,
+            text=format_agent_error(agent, str(exc)),
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        return StepOutcome(advance_to=None, paused=True)
+
+    # --- Persist success ---
+    await repo.mark_step_completed(
+        step_record.id,
+        output_response=response.raw_text,
+        output_artifacts=list(response.artifacts),
+    )
+    await repo.insert_session_message(
+        session_id=session_id,
+        step_id=step_id,
+        agent_id=agent.id,
+        role=MessageRole.AGENT,
+        content=response.raw_text,
+    )
+
+    # Update accumulated session context so future steps can reference it.
+    new_context = dict(session.context or {})
+    new_context[step_id] = response.text
+    await repo.update_session_context(session_id, new_context)
+
+    # --- Tell the chat ---
+    next_agent: Agent | None = None
+    if step_def.next:
+        next_step_def = _find_step(workflow, step_def.next)
+        if next_step_def is not None:
+            next_agent = await repo.get_agent(next_step_def.agent_id)
+
+    await bot.send_message(
+        chat_id=chat_id,
+        text=format_step_response(
+            agent=agent,
+            session=session,
+            step_id=step_id,
+            response=response,
+            next_step_id=step_def.next,
+            next_agent=next_agent,
+        ),
+        parse_mode=ParseMode.MARKDOWN,
+        disable_web_page_preview=True,
+    )
+
+    # --- Decide what comes next ---
+    if step_def.next is None:
+        await repo.update_session_status(session_id, SessionStatus.COMPLETED)
+        await bot.send_message(
+            chat_id=chat_id,
+            text=format_session_complete(session),
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        return StepOutcome(advance_to=None, paused=True)
+
+    next_step_def = _find_step(workflow, step_def.next)
+    if next_step_def is not None and next_step_def.requires_human_approval:
+        await repo.update_session_status(
+            session_id, SessionStatus.AWAITING_APPROVAL
+        )
+        await bot.send_message(
+            chat_id=chat_id,
+            text=format_waiting_approval(session, next_step_def.step_id),
+            parse_mode=ParseMode.MARKDOWN,
+        )
+        return StepOutcome(advance_to=None, paused=True)
+
+    return StepOutcome(advance_to=step_def.next, paused=False)
