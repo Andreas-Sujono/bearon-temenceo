@@ -9,6 +9,12 @@ telegram:
   owner_user_ids:
     - "${OWNER_TELEGRAM_USER_ID}"
 
+# -- Client-Facing Branding --
+branding:
+  runtime_label: "AI agent"
+  allow_internal_agent_tags: false
+  show_internal_agent_details: false
+
 # -- Database --
 database:
   url: "postgresql+asyncpg://agentdoggie:${DB_PASSWORD}@postgres:5432/agentdoggie"
@@ -35,11 +41,11 @@ mcp:
     repos:
       - alias: "coordinator"
         repo: "${GITHUB_REPO:-}"
-        description: "AgentDoggie coordinator, workflow engine, Telegram bot, Nanobot setup, and session persistence."
+        description: "AgentDoggie coordinator, workflow engine, Telegram bot, agent runtime setup, and session persistence."
         default_branch: "main"
         branch_prefix: "agentdoggie/"
         allowed_agents: ["engineer"]
-        tags: ["python", "telegram", "coordinator", "nanobot"]
+        tags: ["python", "telegram", "coordinator", "agent-runtime"]
       - alias: "product_app"
         repo: "${GITHUB_PRODUCT_APP_REPO:-}"
         description: "Primary product application repository. Use this for customer-facing product features."
@@ -59,6 +65,7 @@ mcp:
 agents:
   - id: "pm"
     name: "Atlas"
+    telegram_tag: "Atlas"
     emoji: "🗂️"
     role: "Product Manager"
     model: "moonshotai/kimi-k2.6"
@@ -92,6 +99,7 @@ agents:
 
   - id: "designer"
     name: "Nova"
+    telegram_tag: "Nova"
     emoji: "🎨"
     role: "UX/UI Designer"
     model: "google/gemini-2.5-flash-image"
@@ -124,6 +132,7 @@ agents:
 
   - id: "engineer"
     name: "Forge"
+    telegram_tag: "Forge"
     emoji: "⚙️"
     role: "Senior Engineer"
     model: "moonshotai/kimi-k2.6"
@@ -159,6 +168,7 @@ agents:
 
   - id: "owner_summary"
     name: "Sentinel"
+    telegram_tag: "Sentinel"
     emoji: "👁️"
     role: "Owner Summary Agent"
     model: "moonshotai/kimi-k2.6"
@@ -233,6 +243,8 @@ workflows:
 limits:
   max_attempts_per_step: 3
   agent_timeout_seconds: 1800
+  agent_heartbeat_seconds: 60
+  telegram_concurrent_updates: 8
   max_active_sessions: 10
   max_message_length: 4000
   session_ttl_days: 30

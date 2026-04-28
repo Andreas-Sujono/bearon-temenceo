@@ -162,8 +162,8 @@ In your configured group:
 /agents                                      # see the four configured agents
 /workflows                                   # see workflow templates
 
-@PM what's the best way to scope a v1?       # ad-hoc Q&A (no session created)
-@PM plan a feature: dark mode for mobile     # starts a feature_pipeline session
+@Atlas what's the best way to scope a v1?    # ad-hoc Q&A (no session created)
+@Atlas plan a feature: dark mode for mobile  # starts a feature_pipeline session
 /list                                        # show sessions
 /status dark-mode-for-mobile-42              # detailed status
 /resume dark-mode-for-mobile-42              # resume a paused/crashed session

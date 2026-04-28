@@ -49,6 +49,7 @@ def build_application(config: Config) -> Application:
     app = (
         ApplicationBuilder()
         .token(config.telegram.bot_token)
+        .concurrent_updates(config.limits.telegram_concurrent_updates)
         .post_init(_post_init)
         .build()
     )
@@ -80,7 +81,11 @@ def build_application(config: Config) -> Application:
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_message)
     )
 
-    log.info("application_built", handlers=len(app.handlers[0]))
+    log.info(
+        "application_built",
+        handlers=len(app.handlers[0]),
+        concurrent_updates=config.limits.telegram_concurrent_updates,
+    )
     return app
 
 

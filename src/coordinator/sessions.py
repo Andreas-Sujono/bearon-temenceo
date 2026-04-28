@@ -92,7 +92,7 @@ async def start_workflow_session(
 def find_workflow_for_agent(config: Config, agent_id: str) -> str | None:
     """Pick a workflow whose first step uses the given agent.
 
-    Used when a user does `@PM plan a feature ...` — we infer the workflow
+    Used when a user does `@Atlas plan a feature ...` — we infer the workflow
     from the agent they tagged. Returns the first match, or None.
     """
     for wf in config.workflows:

@@ -16,6 +16,10 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 from src.config import Config
+from src.coordinator.branding import (
+    find_config_agent_by_id,
+    public_mention,
+)
 from src.coordinator.formatter import format_session_status, h
 from src.coordinator.sessions import SessionLimitError, start_workflow_session
 from src.coordinator.workflow_engine import run_session_from
@@ -28,16 +32,24 @@ from src.database.repository import (
 )
 
 
-HELP_TEXT = """\
+def _mention(config: Config, agent_id: str, fallback: str) -> str:
+    agent = find_config_agent_by_id(config, agent_id)
+    return public_mention(agent) if agent is not None else fallback
+
+
+def _help_text(config: Config) -> str:
+    pm = h(_mention(config, "pm", "@Atlas"))
+    engineer = h(_mention(config, "engineer", "@Forge"))
+    return f"""\
 <b>AgentDoggie</b> — multi-agent workflow orchestrator.
 
 <b>Talk to an agent</b> (no session created)
-  <code>@PM what's the status of dark mode?</code>
-  <code>@Engineer estimate effort for SSO</code>
-  <code>@PM re:#dark-mode-42 what were the metrics?</code>
+  <code>{pm} what's the status of dark mode?</code>
+  <code>{engineer} estimate effort for SSO</code>
+  <code>{pm} re:#dark-mode-42 what were the metrics?</code>
 
 <b>Start a workflow</b> (creates a session)
-  <code>@PM plan a feature: dark mode for mobile</code>
+  <code>{pm} plan a feature: dark mode for mobile</code>
   <code>/start feature_pipeline dark-mode</code>
 
 <b>Inspect &amp; control sessions</b>
@@ -60,12 +72,14 @@ HELP_TEXT = """\
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.message is None:
         return
-    await update.message.reply_text(HELP_TEXT, parse_mode=ParseMode.HTML)
+    config: Config = context.application.bot_data["config"]
+    await update.message.reply_text(_help_text(config), parse_mode=ParseMode.HTML)
 
 
 async def cmd_agents(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.message is None:
         return
+    config: Config = context.application.bot_data["config"]
     agents = await list_agents()
     if not agents:
         await update.message.reply_text("No agents configured.")
@@ -73,14 +87,19 @@ async def cmd_agents(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     lines = ["<b>Configured agents:</b>", ""]
     for a in agents:
+        agent_cfg = find_config_agent_by_id(config, a.id)
+        mention = public_mention(agent_cfg) if agent_cfg is not None else f"@{a.name}"
+        lines.append(
+            f"{a.emoji} <b>{h(a.name)}</b> — {h(a.role)}  "
+            f"<code>{h(mention)}</code>"
+        )
+        if not config.branding.show_internal_agent_details:
+            continue
         if a.mcp_access:
             mcp = f"<i>(mcp: {h(', '.join(a.mcp_access))})</i>"
         else:
             mcp = "<i>(no mcp)</i>"
-        lines.append(
-            f"{a.emoji} <b>{h(a.name)}</b> — {h(a.role)}  "
-            f"<code>{h(a.id)}</code>"
-        )
+        lines.append(f"   id: <code>{h(a.id)}</code>")
         lines.append(f"   model: <code>{h(a.model)}</code>  {mcp}")
     await update.message.reply_text(
         "\n".join(lines), parse_mode=ParseMode.HTML

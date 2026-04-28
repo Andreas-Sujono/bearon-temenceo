@@ -15,11 +15,15 @@ from telegram.ext import ContextTypes
 from src.agents.worker import AgentError, invoke_agent
 from src.config import Config
 from src.coordinator.access import ensure_update_allowed
+from src.coordinator.branding import find_agent_by_public_tag
 from src.coordinator.formatter import (
     format_adhoc_response,
+    format_agent_heartbeat,
     format_agent_error,
+    format_agent_thinking,
     h,
 )
+from src.coordinator.heartbeat import run_with_heartbeat
 from src.coordinator.router import Classification, MessageType, classify
 from src.coordinator.sessions import (
     SessionLimitError,
@@ -29,7 +33,7 @@ from src.coordinator.sessions import (
 from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
 from src.database.models import Agent, SessionStatus
-from src.database.repository import find_agent_by_tag, get_session_with_steps
+from src.database.repository import get_session_with_steps
 from src.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -63,7 +67,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     cls = await classify(
         text,
-        agent_lookup=find_agent_by_tag,
+        agent_lookup=lambda tag: find_agent_by_public_tag(config, tag),
         awaiting_approval=awaiting_approval,
     )
 
@@ -123,11 +127,33 @@ async def _handle_adhoc(
     prompt_parts.append(text)
     prompt = "\n".join(prompt_parts)
 
+    await update.message.reply_text(
+        format_agent_thinking(agent, "your question"),
+        parse_mode=ParseMode.HTML,
+    )
+
     try:
-        response = await invoke_agent(
-            agent.id,
-            prompt,
-            timeout=config.limits.agent_timeout_seconds,
+        async def send_heartbeat(elapsed_seconds: int) -> None:
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text=format_agent_heartbeat(
+                    agent,
+                    "your ad-hoc question",
+                    elapsed_seconds,
+                    runtime_label=config.branding.runtime_label,
+                ),
+                parse_mode=ParseMode.HTML,
+                reply_to_message_id=update.message.message_id,
+            )
+
+        response = await run_with_heartbeat(
+            invoke_agent(
+                agent.id,
+                prompt,
+                timeout=config.limits.agent_timeout_seconds,
+            ),
+            interval_seconds=config.limits.agent_heartbeat_seconds,
+            on_tick=send_heartbeat,
         )
     except AgentError as exc:
         log.warning("adhoc_agent_error", agent_id=agent.id, error=str(exc))
@@ -149,7 +175,7 @@ async def _handle_workflow_trigger(
     context: ContextTypes.DEFAULT_TYPE,
     cls: Classification,
 ) -> None:
-    """`@PM plan a feature: dark mode for mobile` → start a session.
+    """`@Atlas plan a feature: dark mode for mobile` → start a session.
 
     We pick the workflow whose first step uses the tagged agent. If no such
     workflow exists, fall back to ad-hoc Q&A so the user isn't blocked.
@@ -271,7 +297,7 @@ async def _handle_session_reply(
 
 
 def _extract_title(text: str, raw_tag: str | None, verb: str | None) -> str:
-    """Pull a workflow title out of `@PM plan a feature: dark mode`.
+    """Pull a workflow title out of `@Atlas plan a feature: dark mode`.
 
     Strategy: drop the @-mention, then prefer text after the first `:`,
     else everything after the verb, else the whole remainder.

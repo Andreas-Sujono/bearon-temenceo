@@ -2,7 +2,7 @@
 
 Decides what each non-command Telegram message should trigger:
     COMMAND          — starts with `/` (handled by command handlers, not here)
-    WORKFLOW_TRIGGER — `@Agent <verb> <description>` where verb implies workflow
+    WORKFLOW_TRIGGER — `@Atlas <verb> <description>` where verb implies workflow
     SESSION_REPLY    — user replying to a session that's awaiting approval
     ADHOC_QA         — `@Agent ...` plain question, no session created
     IGNORE           — no agent mentioned, not a command
@@ -86,8 +86,8 @@ async def classify(
 
     Args:
         text: The raw message text.
-        agent_lookup: Async function that resolves an @-tag to an Agent
-            (typically `repository.find_agent_by_tag`). Injected so tests
+        agent_lookup: Async function that resolves a branded @-tag to an Agent.
+            Injected so tests
             can stub the DB.
         awaiting_approval: True if the user has an active session awaiting
             their approval — promotes plain replies to SESSION_REPLY.

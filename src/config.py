@@ -32,6 +32,12 @@ class TelegramConfig(BaseModel):
     owner_user_ids: list[str] = Field(default_factory=list)
 
 
+class BrandingConfig(BaseModel):
+    runtime_label: str = "AI agent"
+    allow_internal_agent_tags: bool = False
+    show_internal_agent_details: bool = False
+
+
 class DatabaseConfig(BaseModel):
     url: str
 
@@ -96,6 +102,7 @@ class MCPConfig(BaseModel):
 class AgentConfig(BaseModel):
     id: str
     name: str
+    telegram_tag: str | None = None
     emoji: str
     role: str
     model: str
@@ -110,6 +117,22 @@ class AgentConfig(BaseModel):
                 f"agent id {v!r} must be lowercase alphanumeric/underscore"
             )
         return v
+
+    @field_validator("telegram_tag")
+    @classmethod
+    def _telegram_tag_safe(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", v):
+            raise ValueError(
+                f"telegram tag {v!r} must start with a letter and contain only "
+                "letters, numbers, or underscores"
+            )
+        return v
+
+    @property
+    def public_tag(self) -> str:
+        return self.telegram_tag or self.name.replace(" ", "_")
 
 
 class WorkflowStep(BaseModel):
@@ -146,6 +169,8 @@ class WorkflowConfig(BaseModel):
 class Limits(BaseModel):
     max_attempts_per_step: int = 3
     agent_timeout_seconds: int = 1800
+    agent_heartbeat_seconds: int = 60
+    telegram_concurrent_updates: int = 8
     max_active_sessions: int = 10
     max_message_length: int = 4000
     session_ttl_days: int = 30
@@ -154,6 +179,7 @@ class Limits(BaseModel):
 
 class Config(BaseModel):
     telegram: TelegramConfig
+    branding: BrandingConfig = Field(default_factory=BrandingConfig)
     database: DatabaseConfig
     redis: RedisConfig
     openrouter: OpenRouterConfig
@@ -173,6 +199,16 @@ class Config(BaseModel):
     def model_post_init(self, __context: Any) -> None:
         # Cross-validate: every workflow step references a real agent.
         agent_ids = {a.id for a in self.agents}
+        public_tags = [a.public_tag.lower() for a in self.agents]
+        if len(set(public_tags)) != len(public_tags):
+            raise ValueError("agent telegram tags must be unique")
+        for agent in self.agents:
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", agent.public_tag):
+                raise ValueError(
+                    f"agent {agent.id!r} public tag {agent.public_tag!r} "
+                    "must start with a letter and contain only letters, "
+                    "numbers, or underscores"
+                )
         for wf in self.workflows:
             for step in wf.steps:
                 if step.agent_id not in agent_ids:

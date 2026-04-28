@@ -23,6 +23,7 @@ from telegram.constants import ParseMode
 from src.agents.worker import AgentError, AgentResponse, invoke_agent
 from src.config import Config
 from src.coordinator.formatter import (
+    format_agent_heartbeat,
     format_agent_error,
     format_agent_thinking,
     format_session_complete,
@@ -30,6 +31,7 @@ from src.coordinator.formatter import (
     format_waiting_approval,
     h,
 )
+from src.coordinator.heartbeat import run_with_heartbeat
 from src.database import repository as repo
 from src.database.models import (
     Agent,
@@ -274,8 +276,27 @@ async def _execute_step(
 
     # --- Invoke the agent ---
     try:
-        response: AgentResponse = await invoke_agent(
-            agent.id, prompt, timeout=config.limits.agent_timeout_seconds
+        async def send_heartbeat(elapsed_seconds: int) -> None:
+            latest = await repo.get_session(session_id)
+            if latest is None or latest.status == SessionStatus.CANCELLED:
+                return
+            await bot.send_message(
+                chat_id=chat_id,
+                text=format_agent_heartbeat(
+                    agent,
+                    f"session #{session_id}, step {step_id}",
+                    elapsed_seconds,
+                    runtime_label=config.branding.runtime_label,
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+
+        response: AgentResponse = await run_with_heartbeat(
+            invoke_agent(
+                agent.id, prompt, timeout=config.limits.agent_timeout_seconds
+            ),
+            interval_seconds=config.limits.agent_heartbeat_seconds,
+            on_tick=send_heartbeat,
         )
     except AgentError as exc:
         log.warning(

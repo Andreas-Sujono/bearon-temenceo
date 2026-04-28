@@ -73,6 +73,22 @@ def format_agent_thinking(agent: Agent, what: str) -> str:
     return f"{agent.emoji} {h(agent.name)} is working on '{h(what)}'..."
 
 
+def format_agent_heartbeat(
+    agent: Agent,
+    what: str,
+    elapsed_seconds: int,
+    *,
+    runtime_label: str = "agent",
+) -> str:
+    elapsed_minutes = max(1, elapsed_seconds // 60)
+    return (
+        f"⏳ {agent.emoji} {h(agent.name)} is still working on "
+        f"'{h(what)}' ({elapsed_minutes} min elapsed). "
+        f"The {h(runtime_label)} is still processing; I will post the result "
+        "here when it finishes."
+    )
+
+
 def format_agent_error(agent: Agent, error: str) -> str:
     return (
         f"❌ {agent.emoji} {h(agent.name)} hit an error: "

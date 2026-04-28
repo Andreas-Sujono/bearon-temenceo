@@ -80,8 +80,7 @@ async def invoke_agent(
         )
     except FileNotFoundError as exc:
         raise AgentError(
-            f"`nanobot` binary not found on PATH — install nanobot-ai or "
-            f"adjust src/agents/worker.py:_build_command. ({exc})"
+            f"agent runtime is not available on PATH. ({exc})"
         ) from exc
 
     try:
