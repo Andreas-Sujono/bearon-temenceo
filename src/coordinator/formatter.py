@@ -45,7 +45,7 @@ def format_artifacts(response: AgentResponse) -> str:
     parts = []
     for a in response.artifacts:
         label = ARTIFACT_LABELS.get(a["type"], f"🔗 {a['type']}")
-        # URLs aren't HTML-escaped (Telegram handles them) but the label is.
+        # Artifact URLs are parsed through an HTTPS/domain allowlist first.
         parts.append(f'<a href="{h(a["url"])}">{h(label)}</a>')
     return " │ ".join(parts)
 

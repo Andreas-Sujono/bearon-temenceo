@@ -18,7 +18,7 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator
 
-_ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
+_ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")
 
 
 # ---------------------------------------------------------------------------
@@ -54,9 +54,37 @@ class GoogleDocsConfig(BaseModel):
     folder_id: str = ""
 
 
+class GitHubRepoConfig(BaseModel):
+    alias: str
+    repo: str = ""
+    description: str = ""
+    default_branch: str = "main"
+    branch_prefix: str = "agentdoggie/"
+    allowed_agents: list[str] = Field(default_factory=lambda: ["engineer"])
+    tags: list[str] = Field(default_factory=list)
+
+    @field_validator("alias")
+    @classmethod
+    def _alias_safe(cls, v: str) -> str:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", v):
+            raise ValueError(
+                f"github repo alias {v!r} must be lowercase alphanumeric, "
+                "dash, or underscore"
+            )
+        return v
+
+
 class GitHubConfig(BaseModel):
     token: str = ""
     default_repo: str = ""
+    repos: list[GitHubRepoConfig] = Field(default_factory=list)
+
+    @field_validator("repos")
+    @classmethod
+    def _drop_unconfigured_repos(
+        cls, repos: list[GitHubRepoConfig]
+    ) -> list[GitHubRepoConfig]:
+        return [repo for repo in repos if repo.repo.strip()]
 
 
 class MCPConfig(BaseModel):
@@ -117,10 +145,11 @@ class WorkflowConfig(BaseModel):
 
 class Limits(BaseModel):
     max_attempts_per_step: int = 3
-    agent_timeout_seconds: int = 120
+    agent_timeout_seconds: int = 300
     max_active_sessions: int = 10
     max_message_length: int = 4000
     session_ttl_days: int = 30
+    max_agent_handoffs_before_owner_review: int = 3
 
 
 class Config(BaseModel):
@@ -151,6 +180,16 @@ class Config(BaseModel):
                         f"workflow {wf.id!r} step {step.step_id!r} "
                         f"references unknown agent {step.agent_id!r}"
                     )
+        repo_aliases = [repo.alias for repo in self.mcp.github.repos]
+        if len(set(repo_aliases)) != len(repo_aliases):
+            raise ValueError("github repo aliases must be unique")
+        for repo in self.mcp.github.repos:
+            unknown = set(repo.allowed_agents) - agent_ids
+            if unknown:
+                raise ValueError(
+                    f"github repo {repo.alias!r} allows unknown agents: "
+                    f"{', '.join(sorted(unknown))}"
+                )
 
     # Convenience lookups
     def agent(self, agent_id: str) -> AgentConfig:
@@ -176,8 +215,11 @@ def _expand_env(value: Any, *, strict: bool = True) -> Any:
     if isinstance(value, str):
         def repl(match: re.Match[str]) -> str:
             var = match.group(1)
+            default = match.group(2)
             env_val = os.environ.get(var)
             if env_val is None:
+                if default is not None:
+                    return default
                 if strict:
                     raise KeyError(
                         f"environment variable {var!r} referenced in config "

@@ -12,7 +12,9 @@ from telegram.ext import (
 
 from src.config import Config
 from src.coordinator import commands as cmd_handlers
+from src.coordinator.access import group_command, owner_command
 from src.coordinator.handlers import on_message
+from src.database import repository as repo
 from src.database.engine import init_engine
 from src.database.seed import seed_agents, seed_workflows
 from src.utils.logger import get_logger
@@ -33,10 +35,12 @@ async def _post_init(app: Application) -> None:
     init_engine(config.database.url)
     await seed_agents(config)
     await seed_workflows(config)
+    paused = await repo.pause_interrupted_active_sessions()
     log.info(
         "bootstrap_complete",
         agents=len(config.agents),
         workflows=len(config.workflows),
+        interrupted_sessions_paused=paused,
     )
 
 
@@ -53,19 +57,22 @@ def build_application(config: Config) -> Application:
     app.bot_data["config"] = config
 
     # --- Info commands ---
-    app.add_handler(CommandHandler("help", cmd_handlers.cmd_help))
-    app.add_handler(CommandHandler("agents", cmd_handlers.cmd_agents))
-    app.add_handler(CommandHandler("workflows", cmd_handlers.cmd_workflows))
-    app.add_handler(CommandHandler("list", cmd_handlers.cmd_list))
+    app.add_handler(CommandHandler("help", group_command(cmd_handlers.cmd_help)))
+    app.add_handler(CommandHandler("agents", group_command(cmd_handlers.cmd_agents)))
+    app.add_handler(
+        CommandHandler("workflows", group_command(cmd_handlers.cmd_workflows))
+    )
+    app.add_handler(CommandHandler("list", owner_command(cmd_handlers.cmd_list)))
 
     # --- Workflow lifecycle (Milestone 3) ---
-    app.add_handler(CommandHandler("start", cmd_handlers.cmd_start))
-    app.add_handler(CommandHandler("status", cmd_handlers.cmd_status))
-    app.add_handler(CommandHandler("cancel", cmd_handlers.cmd_cancel))
+    app.add_handler(CommandHandler("start", owner_command(cmd_handlers.cmd_start)))
+    app.add_handler(CommandHandler("status", owner_command(cmd_handlers.cmd_status)))
+    app.add_handler(CommandHandler("cancel", owner_command(cmd_handlers.cmd_cancel)))
+    app.add_handler(CommandHandler("resume", owner_command(cmd_handlers.cmd_resume)))
 
     # --- Stubs landing in Milestone 4 (resilience) ---
-    for name in ("resume", "redo", "reset", "skip"):
-        app.add_handler(CommandHandler(name, cmd_handlers.cmd_not_yet))
+    for name in ("redo", "reset", "skip"):
+        app.add_handler(CommandHandler(name, owner_command(cmd_handlers.cmd_not_yet)))
 
     # --- Catch-all for non-command messages ---
     # Restrict to text-only so we don't trip on photos/stickers/etc.

@@ -127,6 +127,21 @@ async def count_active_sessions() -> int:
         return len(result.scalars().all())
 
 
+async def pause_interrupted_active_sessions() -> int:
+    """Pause sessions that were active when the coordinator last stopped.
+
+    Background asyncio tasks do not survive process restarts. Keeping these
+    rows as active would make them look alive even though no worker is running.
+    """
+    async with session_scope() as s:
+        result = await s.execute(
+            update(Session)
+            .where(Session.status == SessionStatus.ACTIVE)
+            .values(status=SessionStatus.PAUSED, updated_at=_utcnow())
+        )
+        return result.rowcount or 0
+
+
 async def get_awaiting_approval_for_user(user_id: str) -> Session | None:
     """The session this user owns that's currently awaiting their approval, if any."""
     async with session_scope() as s:

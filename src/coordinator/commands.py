@@ -9,6 +9,8 @@ inert.
 """
 from __future__ import annotations
 
+import asyncio
+
 from telegram import Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
@@ -16,6 +18,7 @@ from telegram.ext import ContextTypes
 from src.config import Config
 from src.coordinator.formatter import format_session_status, h
 from src.coordinator.sessions import SessionLimitError, start_workflow_session
+from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
 from src.database.models import SessionStatus
 from src.database.repository import (
@@ -232,6 +235,61 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
     await update.message.reply_text(
         format_session_status(session, steps), parse_mode=ParseMode.HTML
+    )
+
+
+async def cmd_resume(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """`/resume <session_id>` — restart a paused/interrupted workflow."""
+    if update.message is None:
+        return
+    args = context.args or []
+    if not args:
+        await update.message.reply_text(
+            "Usage: <code>/resume &lt;session_id&gt;</code>. "
+            "Use <code>/list paused</code> to see resumable sessions.",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    session_id = args[0].lstrip("#")
+    session = await repo.get_session(session_id)
+    if session is None:
+        await update.message.reply_text(
+            f"No session <code>#{h(session_id)}</code>.",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+    if session.status != SessionStatus.PAUSED:
+        await update.message.reply_text(
+            f"Session <code>#{h(session_id)}</code> is "
+            f"<code>{h(session.status)}</code>, so there is nothing to resume.",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+    if not session.current_step_id:
+        await update.message.reply_text(
+            f"Session <code>#{h(session_id)}</code> has no current step. "
+            "Use <code>/status</code> to inspect it.",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    config: Config = context.application.bot_data["config"]
+    await repo.update_session_status(session_id, SessionStatus.ACTIVE)
+    await update.message.reply_text(
+        f"▶️ Resuming session <code>#{h(session_id)}</code> at step "
+        f"<code>{h(session.current_step_id)}</code>.",
+        parse_mode=ParseMode.HTML,
+    )
+    asyncio.create_task(
+        run_session_from(
+            session.id,
+            session.current_step_id,
+            bot=context.bot,
+            chat_id=update.effective_chat.id,
+            config=config,
+        ),
+        name=f"workflow:{session.id}",
     )
 
 

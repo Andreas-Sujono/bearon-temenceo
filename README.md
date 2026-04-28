@@ -68,11 +68,25 @@ The single source of truth for agents and workflows. The defaults are sane;
 edit `config.yaml` to:
 
 - Add or remove agents (id, name, model, soul prompt)
+- Add GitHub repo aliases/descriptions under `mcp.github.repos`
 - Define new workflow templates
 - Tune limits (timeouts, max attempts, etc.)
 
 `${VAR}` placeholders in `config.yaml` are expanded from your `.env` at
 load time.
+
+### GitHub repo map
+
+`mcp.github.repos` is the repository registry agents use before proposing
+branches, issues, or PRs. Keep each entry small and explicit:
+
+- `alias` — short name the owner can mention in chat
+- `repo` — canonical `owner/name`
+- `description` — what belongs in that repository
+- `allowed_agents` — which agents may use it
+- `branch_prefix` — prefix for agent-created branches
+
+Leave optional repo env vars blank until you want agents to consider them.
 
 ---
 
@@ -224,7 +238,7 @@ Everything *inside* a single agent turn:
 
 Concretely, `src/agents/worker.py` is **the only file** in the
 Coordinator that talks to AI, and it does exactly one thing — run
-`nanobot agent -m <prompt> --config-dir agents/<id>` as a subprocess
+`nanobot agent -c agents/<id>/config.json -m <prompt>` as a subprocess
 and capture stdout. There is no `openai` / `anthropic` SDK import
 anywhere in `src/`, on purpose.
 
@@ -242,6 +256,21 @@ anywhere in `src/`, on purpose.
 
 If you ever feel the urge to write a `for token in stream:` loop in this
 repo, stop — it belongs in Nanobot, not here.
+
+### Reliability behavior
+
+- If a Nanobot turn exceeds `limits.agent_timeout_seconds`, the step is marked
+  failed and the session is paused.
+- If the coordinator process or host restarts, in-memory workflow tasks are
+  gone. On boot, previously `active` sessions are marked `paused`; use
+  `/resume <session_id>` from the configured Telegram group to continue from
+  the current step.
+- `awaiting_approval` sessions stay awaiting approval across restarts because
+  their state is durable in Postgres.
+- If a workflow reaches `limits.max_agent_handoffs_before_owner_review`, the
+  coordinator pauses before the next step and asks for owner approval.
+- If the whole server loses Postgres volume data, sessions are lost. Keep the
+  `pgdata` volume backed up for production use.
 
 ---
 
@@ -262,7 +291,7 @@ src/
   utils/                 # logger, slug
 
 alembic/                 # migrations
-scripts/setup.py         # generates agents/<id>/{config.json,SOUL.md}
+scripts/setup.py         # generates agents/<id>/config.json and workspace prompts
 agents/                  # auto-generated nanobot config dirs (gitignored)
 ```
 
