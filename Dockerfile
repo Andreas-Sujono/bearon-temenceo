@@ -6,7 +6,18 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
+    ca-certificates \
+    gnupg \
     && rm -rf /var/lib/apt/lists/*
+
+# Node 20 — needed so nanobot can spawn the official Notion MCP server
+# (`@notionhq/notion-mcp-server`) over stdio. Pre-installing the package
+# globally avoids a per-invocation `npx` fetch and keeps startup deterministic.
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g @notionhq/notion-mcp-server \
+    && npm cache clean --force
 
 # Install Python deps first (better layer caching)
 COPY requirements.txt .
