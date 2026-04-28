@@ -21,6 +21,11 @@ from src.coordinator.branding import (
     public_mention,
 )
 from src.coordinator.formatter import format_session_status, h
+from src.coordinator.openrouter import (
+    OpenRouterCreditError,
+    OpenRouterCredits,
+    get_openrouter_credits,
+)
 from src.coordinator.sessions import SessionLimitError, start_workflow_session
 from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
@@ -65,6 +70,7 @@ def _help_text(config: Config) -> str:
 <b>Discovery</b>
   <code>/agents</code> — list agents
   <code>/workflows</code> — list workflow templates
+  <code>/credits</code> — OpenRouter credit balance
   <code>/help</code> — this message
 """
 
@@ -126,6 +132,37 @@ async def cmd_workflows(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         lines.append(f"   steps: {chain}")
     await update.message.reply_text(
         "\n".join(lines), parse_mode=ParseMode.HTML
+    )
+
+
+async def cmd_credits(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """`/credits` — show remaining OpenRouter credits."""
+    if update.message is None:
+        return
+
+    config: Config = context.application.bot_data["config"]
+    api_key = config.openrouter.management_key or config.openrouter.api_key
+    try:
+        credits = await get_openrouter_credits(api_key)
+    except OpenRouterCreditError as exc:
+        await update.message.reply_text(
+            f"⚠️ Could not fetch OpenRouter credits: <code>{h(exc)}</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    await update.message.reply_text(
+        _format_openrouter_credits(credits),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+def _format_openrouter_credits(credits: OpenRouterCredits) -> str:
+    return (
+        "<b>OpenRouter Credits</b>\n"
+        f"Remaining: <code>{credits.remaining:.2f}</code>\n"
+        f"Purchased: <code>{credits.total_credits:.2f}</code>\n"
+        f"Used: <code>{credits.total_usage:.2f}</code>"
     )
 
 

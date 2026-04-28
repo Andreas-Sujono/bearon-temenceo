@@ -48,6 +48,7 @@ class RedisConfig(BaseModel):
 
 class OpenRouterConfig(BaseModel):
     api_key: str
+    management_key: str = ""
 
 
 class NotionConfig(BaseModel):

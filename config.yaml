@@ -26,6 +26,7 @@ redis:
 # -- OpenRouter (single API key for all models) --
 openrouter:
   api_key: "${OPENROUTER_API_KEY}"
+  management_key: "${OPENROUTER_MANAGEMENT_KEY:-}"
 
 # -- MCP Integrations --
 mcp:

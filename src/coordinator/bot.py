@@ -64,6 +64,9 @@ def build_application(config: Config) -> Application:
         CommandHandler("workflows", group_command(cmd_handlers.cmd_workflows))
     )
     app.add_handler(CommandHandler("list", owner_command(cmd_handlers.cmd_list)))
+    app.add_handler(
+        CommandHandler("credits", owner_command(cmd_handlers.cmd_credits))
+    )
 
     # --- Workflow lifecycle (Milestone 3) ---
     app.add_handler(CommandHandler("start", owner_command(cmd_handlers.cmd_start)))
