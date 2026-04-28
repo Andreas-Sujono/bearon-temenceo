@@ -50,7 +50,7 @@ def _mcp_server_config(server_name: str, mcp_cfg) -> dict | None:
 
     Nanobot supports two transport modes:
       - stdio:  {"command": "npx", "args": [...]}
-      - http:   {"url": "...", "headers": {...}, "toolTimeout": 120}
+      - http:   {"url": "...", "headers": {...}, "toolTimeout": 1800}
 
     Nanobot resolves ${VAR} placeholders at runtime, so generated config files
     should keep references to environment variables rather than materialised
@@ -78,13 +78,13 @@ def _mcp_server_config(server_name: str, mcp_cfg) -> dict | None:
                     }
                 ),
             },
-            "toolTimeout": 120,
+            "toolTimeout": 1800,
         }
     if server_name == "github" and mcp_cfg.github.token:
         return {
             "url": "https://api.githubcopilot.com/mcp/",
             "headers": {"Authorization": f"Bearer {GITHUB_TOKEN_REF}"},
-            "toolTimeout": 120,
+            "toolTimeout": 1800,
         }
     return None
 

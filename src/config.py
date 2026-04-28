@@ -145,7 +145,7 @@ class WorkflowConfig(BaseModel):
 
 class Limits(BaseModel):
     max_attempts_per_step: int = 3
-    agent_timeout_seconds: int = 300
+    agent_timeout_seconds: int = 1800
     max_active_sessions: int = 10
     max_message_length: int = 4000
     session_ttl_days: int = 30

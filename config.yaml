@@ -232,7 +232,7 @@ workflows:
 # -- Safety & Limits --
 limits:
   max_attempts_per_step: 3
-  agent_timeout_seconds: 120
+  agent_timeout_seconds: 1800
   max_active_sessions: 10
   max_message_length: 4000
   session_ttl_days: 30

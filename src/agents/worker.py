@@ -56,7 +56,7 @@ async def invoke_agent(
     agent_id: str,
     prompt: str,
     *,
-    timeout: int = 120,
+    timeout: int = 1800,
 ) -> AgentResponse:
     """Invoke a Nanobot agent worker as a subprocess.
 
