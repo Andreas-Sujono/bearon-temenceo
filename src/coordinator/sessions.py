@@ -11,6 +11,7 @@ from telegram import Bot
 from telegram.constants import ParseMode
 
 from src.config import Config
+from src.coordinator.formatter import h
 from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
 from src.database.models import Session
@@ -66,10 +67,11 @@ async def start_workflow_session(
     await bot.send_message(
         chat_id=chat_id,
         text=(
-            f"🚀 Started session `#{session.id}` — *{title}*\n"
-            f"workflow: `{workflow_id}`"
+            f"🚀 Started session <code>#{h(session.id)}</code> — "
+            f"<b>{h(title)}</b>\n"
+            f"workflow: <code>{h(workflow_id)}</code>"
         ),
-        parse_mode=ParseMode.MARKDOWN,
+        parse_mode=ParseMode.HTML,
     )
 
     # Fire-and-forget the run loop. Errors inside are caught by run_session_from.

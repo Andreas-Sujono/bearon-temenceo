@@ -28,6 +28,7 @@ from src.coordinator.formatter import (
     format_session_complete,
     format_step_response,
     format_waiting_approval,
+    h,
 )
 from src.database import repository as repo
 from src.database.models import (
@@ -163,8 +164,11 @@ async def run_session_from(
             log.exception("workflow_engine_unhandled", session_id=session_id)
             await bot.send_message(
                 chat_id=chat_id,
-                text=f"❌ Workflow `{session_id}` crashed: `{exc}`",
-                parse_mode=ParseMode.MARKDOWN,
+                text=(
+                    f"❌ Workflow <code>{h(session_id)}</code> crashed: "
+                    f"<code>{h(str(exc))}</code>"
+                ),
+                parse_mode=ParseMode.HTML,
             )
             await repo.update_session_status(session_id, SessionStatus.FAILED)
             return
@@ -196,8 +200,11 @@ async def _execute_step(
     if workflow is None:
         await bot.send_message(
             chat_id=chat_id,
-            text=f"❌ Session `{session_id}` references missing workflow.",
-            parse_mode=ParseMode.MARKDOWN,
+            text=(
+                f"❌ Session <code>{h(session_id)}</code> references missing "
+                f"workflow."
+            ),
+            parse_mode=ParseMode.HTML,
         )
         await repo.update_session_status(session_id, SessionStatus.FAILED)
         return StepOutcome(advance_to=None, paused=True)
@@ -206,8 +213,11 @@ async def _execute_step(
     if step_def is None:
         await bot.send_message(
             chat_id=chat_id,
-            text=f"❌ Step `{step_id}` not found in workflow `{workflow.id}`.",
-            parse_mode=ParseMode.MARKDOWN,
+            text=(
+                f"❌ Step <code>{h(step_id)}</code> not found in workflow "
+                f"<code>{h(workflow.id)}</code>."
+            ),
+            parse_mode=ParseMode.HTML,
         )
         await repo.update_session_status(session_id, SessionStatus.FAILED)
         return StepOutcome(advance_to=None, paused=True)
@@ -216,8 +226,11 @@ async def _execute_step(
     if agent is None:
         await bot.send_message(
             chat_id=chat_id,
-            text=f"❌ Step `{step_id}` references missing agent `{step_def.agent_id}`.",
-            parse_mode=ParseMode.MARKDOWN,
+            text=(
+                f"❌ Step <code>{h(step_id)}</code> references missing agent "
+                f"<code>{h(step_def.agent_id)}</code>."
+            ),
+            parse_mode=ParseMode.HTML,
         )
         await repo.update_session_status(session_id, SessionStatus.FAILED)
         return StepOutcome(advance_to=None, paused=True)
@@ -233,6 +246,7 @@ async def _execute_step(
     await bot.send_message(
         chat_id=chat_id,
         text=format_agent_thinking(agent, step_id),
+        parse_mode=ParseMode.HTML,
     )
 
     prompt = await build_agent_context(session, step_def)
@@ -254,7 +268,7 @@ async def _execute_step(
         await bot.send_message(
             chat_id=chat_id,
             text=format_agent_error(agent, str(exc)),
-            parse_mode=ParseMode.MARKDOWN,
+            parse_mode=ParseMode.HTML,
         )
         return StepOutcome(advance_to=None, paused=True)
 
@@ -294,7 +308,7 @@ async def _execute_step(
             next_step_id=step_def.next,
             next_agent=next_agent,
         ),
-        parse_mode=ParseMode.MARKDOWN,
+        parse_mode=ParseMode.HTML,
         disable_web_page_preview=True,
     )
 
@@ -304,7 +318,7 @@ async def _execute_step(
         await bot.send_message(
             chat_id=chat_id,
             text=format_session_complete(session),
-            parse_mode=ParseMode.MARKDOWN,
+            parse_mode=ParseMode.HTML,
         )
         return StepOutcome(advance_to=None, paused=True)
 
@@ -316,7 +330,7 @@ async def _execute_step(
         await bot.send_message(
             chat_id=chat_id,
             text=format_waiting_approval(session, next_step_def.step_id),
-            parse_mode=ParseMode.MARKDOWN,
+            parse_mode=ParseMode.HTML,
         )
         return StepOutcome(advance_to=None, paused=True)
 

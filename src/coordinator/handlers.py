@@ -17,6 +17,7 @@ from src.config import Config
 from src.coordinator.formatter import (
     format_adhoc_response,
     format_agent_error,
+    h,
 )
 from src.coordinator.router import Classification, MessageType, classify
 from src.coordinator.sessions import (
@@ -128,13 +129,13 @@ async def _handle_adhoc(
         log.warning("adhoc_agent_error", agent_id=agent.id, error=str(exc))
         await update.message.reply_text(
             format_agent_error(agent, str(exc)),
-            parse_mode=ParseMode.MARKDOWN,
+            parse_mode=ParseMode.HTML,
         )
         return
 
     await update.message.reply_text(
         format_adhoc_response(agent, response),
-        parse_mode=ParseMode.MARKDOWN,
+        parse_mode=ParseMode.HTML,
         disable_web_page_preview=True,
     )
 
@@ -180,11 +181,11 @@ async def _handle_workflow_trigger(
         )
     except SessionLimitError as exc:
         await update.message.reply_text(
-            f"⚠️ {exc}", parse_mode=ParseMode.MARKDOWN
+            f"⚠️ {h(str(exc))}", parse_mode=ParseMode.HTML
         )
     except KeyError as exc:
         await update.message.reply_text(
-            f"⚠️ {exc}", parse_mode=ParseMode.MARKDOWN
+            f"⚠️ {h(str(exc))}", parse_mode=ParseMode.HTML
         )
 
 
@@ -209,8 +210,9 @@ async def _handle_session_reply(
         workflow = await repo.get_workflow(session.workflow_id) if session.workflow_id else None
         if workflow is None:
             await update.message.reply_text(
-                f"❌ Session `#{session.id}` references missing workflow.",
-                parse_mode=ParseMode.MARKDOWN,
+                f"❌ Session <code>#{h(session.id)}</code> references missing "
+                f"workflow.",
+                parse_mode=ParseMode.HTML,
             )
             return
 
@@ -220,15 +222,17 @@ async def _handle_session_reply(
         next_step_id = _next_step_after(workflow.steps, session.current_step_id)
         if next_step_id is None:
             await update.message.reply_text(
-                f"Nothing to approve — session `#{session.id}` has no next step.",
-                parse_mode=ParseMode.MARKDOWN,
+                f"Nothing to approve — session <code>#{h(session.id)}</code> "
+                f"has no next step.",
+                parse_mode=ParseMode.HTML,
             )
             return
 
         await repo.update_session_status(session.id, SessionStatus.ACTIVE)
         await update.message.reply_text(
-            f"▶️ Resuming session `#{session.id}` at step `{next_step_id}`.",
-            parse_mode=ParseMode.MARKDOWN,
+            f"▶️ Resuming session <code>#{h(session.id)}</code> at step "
+            f"<code>{h(next_step_id)}</code>.",
+            parse_mode=ParseMode.HTML,
         )
         asyncio.create_task(
             run_session_from(
@@ -245,15 +249,15 @@ async def _handle_session_reply(
     if intent == "reject":
         await repo.update_session_status(session.id, SessionStatus.CANCELLED)
         await update.message.reply_text(
-            f"🛑 Cancelled session `#{session.id}`.",
-            parse_mode=ParseMode.MARKDOWN,
+            f"🛑 Cancelled session <code>#{h(session.id)}</code>.",
+            parse_mode=ParseMode.HTML,
         )
         return
 
     await update.message.reply_text(
-        f"Session `#{session.id}` is awaiting approval. "
-        f"Reply *approve* to continue or *reject* to cancel.",
-        parse_mode=ParseMode.MARKDOWN,
+        f"Session <code>#{h(session.id)}</code> is awaiting approval. "
+        f"Reply <b>approve</b> to continue or <b>reject</b> to cancel.",
+        parse_mode=ParseMode.HTML,
     )
 
 
