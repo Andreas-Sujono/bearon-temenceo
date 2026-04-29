@@ -140,7 +140,7 @@ If you use Google Workspace domain-wide delegation, also set
 ### Automatic command cron
 
 Scheduled Telegram command triggers live in one file:
-`src/coordinator/cron_config.py`.
+`src/coordinator/cron/config.py`.
 
 The default jobs post `/calendar` every day at `01:00 UTC` and `/news-today`
 every day at `02:00 UTC`:

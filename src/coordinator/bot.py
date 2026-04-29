@@ -13,7 +13,7 @@ from telegram.ext import (
 from src.config import Config
 from src.coordinator import commands as cmd_handlers
 from src.coordinator.access import group_command, owner_command
-from src.coordinator.cron_scheduler import start_cron_scheduler, stop_cron_scheduler
+from src.coordinator.cron import start_cron_scheduler, stop_cron_scheduler
 from src.coordinator.handlers import on_message
 from src.database import repository as repo
 from src.database.engine import init_engine

@@ -11,7 +11,7 @@ from telegram.ext import Application
 
 from src.config import Config
 from src.coordinator import commands
-from src.coordinator.cron_config import CRON_COMMANDS, CronCommand
+from src.coordinator.cron.config import CRON_COMMANDS, CronCommand
 from src.coordinator.telegram_topics import thread_kwargs
 from src.utils.logger import get_logger
 
