@@ -36,6 +36,16 @@ mcp:
   google_docs:
     oauth_token: "${GOOGLE_OAUTH_TOKEN:-}"
     folder_id: "${GOOGLE_DRIVE_FOLDER_ID:-}"
+  google_calendar:
+    calendar_id: "${GOOGLE_CALENDAR_ID:-primary}"
+    timezone: "${GOOGLE_CALENDAR_TIMEZONE:-Asia/Singapore}"
+    oauth_token: "${GOOGLE_CALENDAR_OAUTH_TOKEN:-}"
+    refresh_token: "${GOOGLE_CALENDAR_REFRESH_TOKEN:-}"
+    client_id: "${GOOGLE_CALENDAR_CLIENT_ID:-}"
+    client_secret: "${GOOGLE_CALENDAR_CLIENT_SECRET:-}"
+    service_account_file: "${GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE:-}"
+    delegated_user: "${GOOGLE_CALENDAR_DELEGATED_USER:-}"
+    max_results: 20
   github:
     token: "${GITHUB_TOKEN:-}"
     default_repo: "${GITHUB_REPO:-}"
@@ -47,9 +57,16 @@ mcp:
         branch_prefix: "agentdoggie/"
         allowed_agents: ["engineer"]
         tags: ["python", "telegram", "coordinator", "agent-runtime"]
-      - alias: "product_app"
-        repo: "${GITHUB_PRODUCT_APP_REPO:-}"
-        description: "Primary product application repository. Use this for customer-facing product features."
+      - alias: "app_frontend"
+        repo: "${GITHUB_APP_FE_REPO:-}"
+        description: "Primary app frontend repository. Use this for customer-facing product features."
+        default_branch: "main"
+        branch_prefix: "agentdoggie/"
+        allowed_agents: ["engineer"]
+        tags: ["product", "app"]
+      - alias: "app_backend"
+        repo: "${GITHUB_APP_BE_REPO:-}"
+        description: "Primary app backend repository. Use this for customer-facing app server features."
         default_branch: "main"
         branch_prefix: "agentdoggie/"
         allowed_agents: ["engineer"]

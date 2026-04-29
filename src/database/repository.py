@@ -142,8 +142,18 @@ async def pause_interrupted_active_sessions() -> int:
         return result.rowcount or 0
 
 
-async def get_awaiting_approval_for_user(user_id: str) -> Session | None:
-    """The session this user owns that's currently awaiting their approval, if any."""
+def _session_message_thread_id(session: Session) -> int | None:
+    telegram = (session.context or {}).get("_telegram")
+    if not isinstance(telegram, dict):
+        return None
+    value = telegram.get("message_thread_id")
+    return value if isinstance(value, int) else None
+
+
+async def get_awaiting_approval_for_user(
+    user_id: str, message_thread_id: int | None = None
+) -> Session | None:
+    """The session this user owns that's awaiting approval in this topic, if any."""
     async with session_scope() as s:
         stmt = (
             select(Session)
@@ -152,9 +162,24 @@ async def get_awaiting_approval_for_user(user_id: str) -> Session | None:
                 Session.status == SessionStatus.AWAITING_APPROVAL,
             )
             .order_by(Session.updated_at.desc())
-            .limit(1)
+            .limit(25)
         )
-        return (await s.execute(stmt)).scalar_one_or_none()
+        sessions = list((await s.execute(stmt)).scalars().all())
+
+        if message_thread_id is not None:
+            for session in sessions:
+                if _session_message_thread_id(session) == message_thread_id:
+                    return session
+            return sessions[0] if len(sessions) == 1 else None
+
+        unthreaded = [
+            session
+            for session in sessions
+            if _session_message_thread_id(session) is None
+        ]
+        if unthreaded:
+            return unthreaded[0]
+        return sessions[0] if len(sessions) == 1 else None
 
 
 # ---------------------------------------------------------------------------
@@ -168,6 +193,7 @@ async def create_session(
     workflow_id: str,
     title: str,
     created_by: str | None,
+    context: dict[str, Any] | None = None,
 ) -> Session:
     async with session_scope() as s:
         session = Session(
@@ -176,7 +202,7 @@ async def create_session(
             title=title,
             status=SessionStatus.ACTIVE,
             created_by=created_by,
-            context={},
+            context=context or {},
         )
         s.add(session)
         await s.flush()

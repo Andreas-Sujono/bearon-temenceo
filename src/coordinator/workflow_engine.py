@@ -32,6 +32,7 @@ from src.coordinator.formatter import (
     h,
 )
 from src.coordinator.heartbeat import run_with_heartbeat
+from src.coordinator.telegram_topics import session_message_thread_id, thread_kwargs
 from src.database import repository as repo
 from src.database.models import (
     Agent,
@@ -164,6 +165,7 @@ async def run_session_from(
     bot: Bot,
     chat_id: int | str,
     config: Config,
+    message_thread_id: int | None = None,
 ) -> None:
     """Execute steps starting at `starting_step_id` until the workflow ends,
     pauses for human approval, or fails.
@@ -172,6 +174,12 @@ async def run_session_from(
     the caller. It owns its own error handling — exceptions are caught and
     surfaced to the chat rather than bubbling up.
     """
+    if message_thread_id is None:
+        session = await repo.get_session(session_id)
+        if session is not None:
+            message_thread_id = session_message_thread_id(session)
+
+    send_kwargs = thread_kwargs(message_thread_id)
     current_step_id: str | None = starting_step_id
     while current_step_id is not None:
         try:
@@ -181,12 +189,14 @@ async def run_session_from(
                 bot=bot,
                 chat_id=chat_id,
                 config=config,
+                message_thread_id=message_thread_id,
             )
         except Exception as exc:
             # Defensive: anything we forgot to handle inside _execute_step.
             log.exception("workflow_engine_unhandled", session_id=session_id)
             await bot.send_message(
                 chat_id=chat_id,
+                **send_kwargs,
                 text=(
                     f"❌ Workflow <code>{h(session_id)}</code> crashed: "
                     f"<code>{h(str(exc))}</code>"
@@ -213,16 +223,22 @@ async def _execute_step(
     bot: Bot,
     chat_id: int | str,
     config: Config,
+    message_thread_id: int | None = None,
 ) -> StepOutcome:
     session = await repo.get_session(session_id)
     if session is None:
         log.warning("execute_step_missing_session", session_id=session_id)
         return StepOutcome(advance_to=None, paused=True)
 
+    if message_thread_id is None:
+        message_thread_id = session_message_thread_id(session)
+    send_kwargs = thread_kwargs(message_thread_id)
+
     workflow = await repo.get_workflow(session.workflow_id) if session.workflow_id else None
     if workflow is None:
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=(
                 f"❌ Session <code>{h(session_id)}</code> references missing "
                 f"workflow."
@@ -236,6 +252,7 @@ async def _execute_step(
     if step_def is None:
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=(
                 f"❌ Step <code>{h(step_id)}</code> not found in workflow "
                 f"<code>{h(workflow.id)}</code>."
@@ -249,6 +266,7 @@ async def _execute_step(
     if agent is None:
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=(
                 f"❌ Step <code>{h(step_id)}</code> references missing agent "
                 f"<code>{h(step_def.agent_id)}</code>."
@@ -268,6 +286,7 @@ async def _execute_step(
     # Tell the chat what's happening.
     await bot.send_message(
         chat_id=chat_id,
+        **send_kwargs,
         text=format_agent_thinking(agent, step_id),
         parse_mode=ParseMode.HTML,
     )
@@ -282,6 +301,7 @@ async def _execute_step(
                 return
             await bot.send_message(
                 chat_id=chat_id,
+                **send_kwargs,
                 text=format_agent_heartbeat(
                     agent,
                     f"session #{session_id}, step {step_id}",
@@ -309,6 +329,7 @@ async def _execute_step(
         await repo.update_session_status(session_id, SessionStatus.PAUSED)
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=format_agent_error(agent, str(exc)),
             parse_mode=ParseMode.HTML,
         )
@@ -351,6 +372,7 @@ async def _execute_step(
 
     await bot.send_message(
         chat_id=chat_id,
+        **send_kwargs,
         text=format_step_response(
             agent=agent,
             session=session,
@@ -368,6 +390,7 @@ async def _execute_step(
         await repo.update_session_status(session_id, SessionStatus.COMPLETED)
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=format_session_complete(session),
             parse_mode=ParseMode.HTML,
         )
@@ -393,6 +416,7 @@ async def _execute_step(
         )
         await bot.send_message(
             chat_id=chat_id,
+            **send_kwargs,
             text=reason + format_waiting_approval(session, next_step_def.step_id),
             parse_mode=ParseMode.HTML,
         )

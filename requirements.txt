@@ -18,6 +18,7 @@ python-dotenv==1.0.1
 # Utilities
 structlog==24.4.0
 python-slugify==8.0.4
+google-auth==2.36.0
 
 # Nanobot agent runtime
 nanobot-ai==0.1.5.post2

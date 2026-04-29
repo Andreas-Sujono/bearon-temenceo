@@ -13,6 +13,7 @@ from telegram.ext import (
 from src.config import Config
 from src.coordinator import commands as cmd_handlers
 from src.coordinator.access import group_command, owner_command
+from src.coordinator.cron_scheduler import start_cron_scheduler, stop_cron_scheduler
 from src.coordinator.handlers import on_message
 from src.database import repository as repo
 from src.database.engine import init_engine
@@ -42,6 +43,12 @@ async def _post_init(app: Application) -> None:
         workflows=len(config.workflows),
         interrupted_sessions_paused=paused,
     )
+    app.bot_data["cron_scheduler_task"] = start_cron_scheduler(app)
+
+
+async def _post_shutdown(app: Application) -> None:
+    """Cancel background jobs cleanly during Telegram application shutdown."""
+    await stop_cron_scheduler(app.bot_data.get("cron_scheduler_task"))
 
 
 def build_application(config: Config) -> Application:
@@ -51,6 +58,7 @@ def build_application(config: Config) -> Application:
         .token(config.telegram.bot_token)
         .concurrent_updates(config.limits.telegram_concurrent_updates)
         .post_init(_post_init)
+        .post_shutdown(_post_shutdown)
         .build()
     )
 
@@ -66,6 +74,18 @@ def build_application(config: Config) -> Application:
     app.add_handler(CommandHandler("list", owner_command(cmd_handlers.cmd_list)))
     app.add_handler(
         CommandHandler("credits", owner_command(cmd_handlers.cmd_credits))
+    )
+    app.add_handler(
+        CommandHandler("calendar", owner_command(cmd_handlers.cmd_calendar))
+    )
+    app.add_handler(
+        CommandHandler("news_today", owner_command(cmd_handlers.cmd_news_today))
+    )
+    app.add_handler(
+        MessageHandler(
+            filters.Regex(r"^/news-today(?:@[A-Za-z0-9_]+)?(?:\s|$)"),
+            owner_command(cmd_handlers.cmd_news_today),
+        )
     )
 
     # --- Workflow lifecycle (Milestone 3) ---

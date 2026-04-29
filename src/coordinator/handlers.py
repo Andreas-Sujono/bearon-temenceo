@@ -30,6 +30,11 @@ from src.coordinator.sessions import (
     find_workflow_for_agent,
     start_workflow_session,
 )
+from src.coordinator.telegram_topics import (
+    session_message_thread_id,
+    thread_kwargs,
+    update_message_thread_id,
+)
 from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
 from src.database.models import Agent, SessionStatus
@@ -61,7 +66,11 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         str(update.effective_user.id) if update.effective_user else None
     )
     awaiting_session = (
-        await repo.get_awaiting_approval_for_user(user_id) if user_id else None
+        await repo.get_awaiting_approval_for_user(
+            user_id, update_message_thread_id(update)
+        )
+        if user_id
+        else None
     )
     awaiting_approval = awaiting_session is not None
 
@@ -104,9 +113,12 @@ async def _handle_adhoc(
     text = update.message.text or ""
 
     # Show typing indicator while we wait for the model.
+    message_thread_id = update_message_thread_id(update)
     try:
         await context.bot.send_chat_action(
-            chat_id=update.effective_chat.id, action=ChatAction.TYPING
+            chat_id=update.effective_chat.id,
+            action=ChatAction.TYPING,
+            **thread_kwargs(message_thread_id),
         )
     except Exception:
         pass
@@ -136,6 +148,7 @@ async def _handle_adhoc(
         async def send_heartbeat(elapsed_seconds: int) -> None:
             await context.bot.send_message(
                 chat_id=update.effective_chat.id,
+                **thread_kwargs(message_thread_id),
                 text=format_agent_heartbeat(
                     agent,
                     "your ad-hoc question",
@@ -208,6 +221,7 @@ async def _handle_workflow_trigger(
             bot=context.bot,
             chat_id=update.effective_chat.id,
             config=config,
+            message_thread_id=update_message_thread_id(update),
         )
     except SessionLimitError as exc:
         await update.message.reply_text(
@@ -233,6 +247,9 @@ async def _handle_session_reply(
     if session is None:
         return  # shouldn't happen — defensive
     config: Config = context.application.bot_data["config"]
+    message_thread_id = (
+        session_message_thread_id(session) or update_message_thread_id(update)
+    )
 
     intent = _parse_approval_intent(text)
     if intent == "approve":
@@ -271,6 +288,7 @@ async def _handle_session_reply(
                 bot=context.bot,
                 chat_id=update.effective_chat.id,
                 config=config,
+                message_thread_id=message_thread_id,
             ),
             name=f"workflow:{session.id}",
         )

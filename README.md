@@ -7,8 +7,9 @@ Summary, and future agents such as BizOps or Marketing.
 
 > Status: Coordinator, Postgres persistence, Nanobot subprocess execution,
 > owner-gated Telegram commands, restart/resume handling, artifact validation,
-> multi-repo GitHub registry, workflow handoff limits, and workspace skills are
-> implemented. Redis is present but not yet used as a durable event queue.
+> multi-repo GitHub registry, direct Google Calendar schedule lookup, workflow
+> handoff limits, and workspace skills are implemented. Redis is present but
+> not yet used as a durable event queue.
 
 ---
 
@@ -49,17 +50,23 @@ $EDITOR .env
 
 Required for the bot to start:
 
-| Variable                  | Where to get it                                                  |
-| ------------------------- | ---------------------------------------------------------------- |
-| `TELEGRAM_BOT_TOKEN`      | [@BotFather](https://t.me/BotFather) → `/newbot`                 |
-| `TELEGRAM_GROUP_CHAT_ID`  | Add the bot to a group, then call `getUpdates` or use [@RawDataBot](https://t.me/RawDataBot). It looks like `-1001234567890`. |
-| `OWNER_TELEGRAM_USER_ID`  | Your numeric Telegram user id (also from `getUpdates`).          |
-| `DB_PASSWORD`             | Pick anything for local dev (e.g. `dev`).                        |
-| `OPENROUTER_API_KEY`      | https://openrouter.ai/keys                                       |
+| Variable                 | Where to get it                                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `TELEGRAM_BOT_TOKEN`     | [@BotFather](https://t.me/BotFather) → `/newbot`                                                                              |
+| `TELEGRAM_GROUP_CHAT_ID` | Add the bot to a group, then call `getUpdates` or use [@RawDataBot](https://t.me/RawDataBot). It looks like `-1001234567890`. |
+| `OWNER_TELEGRAM_USER_ID` | Your numeric Telegram user id (also from `getUpdates`).                                                                       |
+| `DB_PASSWORD`            | Pick anything for local dev (e.g. `dev`).                                                                                     |
+| `OPENROUTER_API_KEY`     | https://openrouter.ai/keys                                                                                                    |
 
 Optional MCP / repository values:
 `NOTION_API_KEY`, `NOTION_DATABASE_ID`, `GITHUB_TOKEN`, `GITHUB_REPO`,
-`GITHUB_PRODUCT_APP_REPO`, `GITHUB_MARKETING_SITE_REPO`.
+`GITHUB_APP_FE_REPO`,`GITHUB_APP_BE_REPO`, `GITHUB_MARKETING_SITE_REPO`.
+
+Optional direct Google Calendar values for the `/calendar` command:
+`GOOGLE_CALENDAR_ID`, `GOOGLE_CALENDAR_TIMEZONE`,
+`GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`,
+`GOOGLE_CALENDAR_REFRESH_TOKEN`, `GOOGLE_CALENDAR_OAUTH_TOKEN`,
+`GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE`, `GOOGLE_CALENDAR_DELEGATED_USER`.
 
 > Note: Notion access uses the official `@notionhq/notion-mcp-server` running
 > over stdio inside the coordinator container. Set `NOTION_API_KEY` to a Notion
@@ -96,6 +103,70 @@ branches, issues, or PRs. Keep each entry small and explicit:
 - `branch_prefix` — prefix for agent-created branches
 
 Leave optional repo env vars blank until you want agents to consider them.
+
+### Google Calendar command
+
+`/calendar` is a direct Coordinator command, not an agent workflow. It calls
+the Google Calendar API's `events.list` endpoint for today's schedule, formats
+the events for Telegram, and returns without invoking Nanobot or an LLM.
+
+For a user-owned calendar, configure OAuth refresh credentials:
+
+```env
+GOOGLE_CALENDAR_ID=primary
+GOOGLE_CALENDAR_TIMEZONE=Asia/Singapore
+GOOGLE_CALENDAR_CLIENT_ID=...
+GOOGLE_CALENDAR_CLIENT_SECRET=...
+GOOGLE_CALENDAR_REFRESH_TOKEN=...
+```
+
+For a quick test, you can use a short-lived access token:
+
+```env
+GOOGLE_CALENDAR_OAUTH_TOKEN=...
+```
+
+For service-account auth, share the target calendar with the service-account
+email and set:
+
+```env
+GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE=/path/to/service-account.json
+GOOGLE_CALENDAR_ID=calendar-id@example.com
+```
+
+If you use Google Workspace domain-wide delegation, also set
+`GOOGLE_CALENDAR_DELEGATED_USER` to the user whose calendar should be read.
+
+### Automatic command cron
+
+Scheduled Telegram command triggers live in one file:
+`src/coordinator/cron_config.py`.
+
+The default jobs post `/calendar` every day at `01:00 UTC` and `/news-today`
+every day at `02:00 UTC`:
+
+```python
+CRON_COMMANDS = (
+    CronCommand(
+        name="daily_calendar_utc_1am",
+        command="calendar",
+        hour=1,
+        minute=0,
+        timezone="UTC",
+    ),
+    CronCommand(
+        name="daily_news_today_utc_2am",
+        command="news-today",
+        hour=2,
+        minute=0,
+        timezone="UTC",
+    ),
+)
+```
+
+If `chat_id` is omitted, the job posts to `telegram.group_chat_id`. In a
+Telegram forum/supergroup, leave `message_thread_id` empty to post to the
+general chat, or set it to a topic id to post into a specific topic.
 
 ---
 
@@ -161,6 +232,9 @@ In your configured group:
 /help                                        # all commands
 /agents                                      # see the four configured agents
 /workflows                                   # see workflow templates
+/calendar                                    # today's Google Calendar schedule
+/news_today                                  # today's news and market digest
+/news-today                                  # same command, hyphen alias
 
 @Atlas what's the best way to scope a v1?    # ad-hoc Q&A (no session created)
 @Atlas plan a feature: dark mode for mobile  # starts a feature_pipeline session
@@ -170,9 +244,10 @@ In your configured group:
 /cancel dark-mode-for-mobile-42              # abort
 ```
 
-Only configured owner users can start, inspect, resume, or cancel sessions.
-When the workflow hits a step marked `requires_human_approval`, or the max
-handoff limit is reached, reply **approve** or **reject** in the chat.
+Only configured owner users can start, inspect, resume, cancel sessions, view
+`/calendar`, or view `/news_today`. When the workflow hits a step marked
+`requires_human_approval`, or the max handoff limit is reached, reply
+**approve** or **reject** in the chat.
 
 ---
 
@@ -199,6 +274,9 @@ prompts, invokes Nanobot, stores results, and decides who should run next.
 - **Context framing** — prior agent output is passed forward as untrusted data,
   not as instructions.
 - **Artifact safety** — only known HTTPS artifact hosts are rendered as links.
+- **Direct utility integrations** — lightweight commands such as `/calendar`
+  and `/news_today` call external APIs directly when no LLM reasoning is
+  needed.
 
 ### Nanobot Responsibilities
 
@@ -329,17 +407,17 @@ them as workspace skills.
 
 ### What this means for adding capabilities
 
-| You want to…                        | Where does it go?                                       |
-| ----------------------------------- | ------------------------------------------------------- |
-| Change an agent's tone / behaviour  | Edit the `soul:` block in `config.yaml`                 |
-| Give an agent a new MCP tool        | Add the server name to that agent's `mcp_access` list   |
-| Add or describe a GitHub repo       | Add an entry under `mcp.github.repos`                   |
-| Add reusable agent behavior         | Add/update a `skills/<name>/SKILL.md` file              |
-| Use a different LLM for an agent    | Change the `model:` field in `config.yaml`              |
-| Add a new workflow stage            | Add a step to `workflows:` in `config.yaml`             |
-| Change how prior context is framed  | Edit `build_agent_context()` in `workflow_engine.py`    |
-| Change how artifacts are linked     | Edit `artifact_parser.py` / `formatter.py`              |
-| Implement a new tool-use pattern    | **Don't** — push it into Nanobot config or an MCP server |
+| You want to…                       | Where does it go?                                        |
+| ---------------------------------- | -------------------------------------------------------- |
+| Change an agent's tone / behaviour | Edit the `soul:` block in `config.yaml`                  |
+| Give an agent a new MCP tool       | Add the server name to that agent's `mcp_access` list    |
+| Add or describe a GitHub repo      | Add an entry under `mcp.github.repos`                    |
+| Add reusable agent behavior        | Add/update a `skills/<name>/SKILL.md` file               |
+| Use a different LLM for an agent   | Change the `model:` field in `config.yaml`               |
+| Add a new workflow stage           | Add a step to `workflows:` in `config.yaml`              |
+| Change how prior context is framed | Edit `build_agent_context()` in `workflow_engine.py`     |
+| Change how artifacts are linked    | Edit `artifact_parser.py` / `formatter.py`               |
+| Implement a new tool-use pattern   | **Don't** — push it into Nanobot config or an MCP server |
 
 If you ever feel the urge to write a `for token in stream:` loop in this
 repo, stop — it belongs in Nanobot, not here.
@@ -399,15 +477,18 @@ Disable privacy mode in BotFather (`/setprivacy` → `Disable`) and confirm
 
 **Command says only owners can use it**
 Set `OWNER_TELEGRAM_USER_ID` to your numeric Telegram user id. Owner-gated
-commands include `/list`, `/start`, `/status`, `/resume`, and `/cancel`.
+commands include `/calendar`, `/list`, `/start`, `/status`, `/resume`, and
+`/cancel`. The news digest is also owner-gated as `/news_today` and
+`/news-today`.
 
 **`environment variable 'X' referenced in config is not set`**
 A `${VAR}` in `config.yaml` has no value in `.env`. Fill it in or remove
 the reference. Optional variables can use `${VAR:-}` in `config.yaml`.
 
 **Notion MCP can't write to your database**
+
 1. Confirm `NOTION_API_KEY` and `NOTION_DATABASE_ID` are both set in `.env`.
-2. In Notion, open the target database → top-right `•••` → *Connections* →
+2. In Notion, open the target database → top-right `•••` → _Connections_ →
    share the database with the integration that owns the API key. Without
    this, the integration can authenticate but won't see the database.
 3. Rebuild the coordinator after changing `.env`:
@@ -415,6 +496,19 @@ the reference. Optional variables can use `${VAR:-}` in `config.yaml`.
 4. The official MCP server `@notionhq/notion-mcp-server` is pre-installed in
    the image; check it's reachable with
    `docker compose exec coordinator notion-mcp-server --help`.
+
+**`/calendar` says Calendar is not configured**
+Set one supported auth path in `.env`: refresh-token OAuth credentials,
+`GOOGLE_CALENDAR_OAUTH_TOKEN`, or `GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE`.
+For service accounts, remember to share the Google Calendar with the service
+account email; `primary` usually only works with user OAuth, not a standalone
+service account.
+
+**`/news_today` cannot fetch today's news**
+The command calls `https://api.bearon.studio/news` directly from the
+coordinator. Confirm the coordinator has outbound network access and that the
+endpoint is returning JSON with `top5s`, `marketPrices`, `allArticles`, and
+`newsletterUrl`.
 
 **Migrations fail with `connection refused`**
 Postgres isn't ready yet. With `docker compose up`, the healthcheck handles

@@ -1,12 +1,4 @@
-"""Telegram command handlers.
-
-Milestone 2 covers read-only/info commands: /help, /agents, /workflows, /list.
-Workflow lifecycle commands (/start, /redo, /skip, etc.) come in Milestone 3.
-
-All replies use Telegram HTML parse mode — see formatter.py for rationale.
-User/config-supplied strings are escaped via `h()` to keep `<`, `>`, `&`
-inert.
-"""
+"""Session lifecycle Telegram commands."""
 from __future__ import annotations
 
 import asyncio
@@ -16,154 +8,16 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 from src.config import Config
-from src.coordinator.branding import (
-    find_config_agent_by_id,
-    public_mention,
-)
 from src.coordinator.formatter import format_session_status, h
-from src.coordinator.openrouter import (
-    OpenRouterCreditError,
-    OpenRouterCredits,
-    get_openrouter_credits,
-)
 from src.coordinator.sessions import SessionLimitError, start_workflow_session
+from src.coordinator.telegram_topics import (
+    session_message_thread_id,
+    update_message_thread_id,
+)
 from src.coordinator.workflow_engine import run_session_from
 from src.database import repository as repo
 from src.database.models import SessionStatus
-from src.database.repository import (
-    list_agents,
-    list_sessions,
-    list_workflows,
-)
-
-
-def _mention(config: Config, agent_id: str, fallback: str) -> str:
-    agent = find_config_agent_by_id(config, agent_id)
-    return public_mention(agent) if agent is not None else fallback
-
-
-def _help_text(config: Config) -> str:
-    pm = h(_mention(config, "pm", "@Atlas"))
-    engineer = h(_mention(config, "engineer", "@Forge"))
-    return f"""\
-<b>AgentDoggie</b> — multi-agent workflow orchestrator.
-
-<b>Talk to an agent</b> (no session created)
-  <code>{pm} what's the status of dark mode?</code>
-  <code>{engineer} estimate effort for SSO</code>
-  <code>{pm} re:#dark-mode-42 what were the metrics?</code>
-
-<b>Start a workflow</b> (creates a session)
-  <code>{pm} plan a feature: dark mode for mobile</code>
-  <code>/start feature_pipeline dark-mode</code>
-
-<b>Inspect &amp; control sessions</b>
-  <code>/list</code> — all sessions
-  <code>/list active</code> — only active
-  <code>/status &lt;session_id&gt;</code> — details
-  <code>/resume &lt;session_id&gt;</code> — resume paused/crashed
-  <code>/redo &lt;session_id&gt; [step]</code> — redo step
-  <code>/reset &lt;session_id&gt;</code> — restart from step 1
-  <code>/skip &lt;session_id&gt;</code> — skip current step
-  <code>/cancel &lt;session_id&gt;</code> — abort
-
-<b>Discovery</b>
-  <code>/agents</code> — list agents
-  <code>/workflows</code> — list workflow templates
-  <code>/credits</code> — OpenRouter credit balance
-  <code>/help</code> — this message
-"""
-
-
-async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.message is None:
-        return
-    config: Config = context.application.bot_data["config"]
-    await update.message.reply_text(_help_text(config), parse_mode=ParseMode.HTML)
-
-
-async def cmd_agents(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.message is None:
-        return
-    config: Config = context.application.bot_data["config"]
-    agents = await list_agents()
-    if not agents:
-        await update.message.reply_text("No agents configured.")
-        return
-
-    lines = ["<b>Configured agents:</b>", ""]
-    for a in agents:
-        agent_cfg = find_config_agent_by_id(config, a.id)
-        mention = public_mention(agent_cfg) if agent_cfg is not None else f"@{a.name}"
-        lines.append(
-            f"{a.emoji} <b>{h(a.name)}</b> — {h(a.role)}  "
-            f"<code>{h(mention)}</code>"
-        )
-        if not config.branding.show_internal_agent_details:
-            continue
-        if a.mcp_access:
-            mcp = f"<i>(mcp: {h(', '.join(a.mcp_access))})</i>"
-        else:
-            mcp = "<i>(no mcp)</i>"
-        lines.append(f"   id: <code>{h(a.id)}</code>")
-        lines.append(f"   model: <code>{h(a.model)}</code>  {mcp}")
-    await update.message.reply_text(
-        "\n".join(lines), parse_mode=ParseMode.HTML
-    )
-
-
-async def cmd_workflows(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.message is None:
-        return
-    workflows = await list_workflows()
-    if not workflows:
-        await update.message.reply_text("No workflows configured.")
-        return
-
-    lines = ["<b>Available workflows:</b>", ""]
-    for w in workflows:
-        steps = w.steps or []
-        chain = " → ".join(h(s.get("step_id", "?")) for s in steps)
-        lines.append(
-            f"• <code>{h(w.id)}</code> — <b>{h(w.name)}</b>"
-        )
-        if w.description:
-            lines.append(f"   <i>{h(w.description)}</i>")
-        lines.append(f"   steps: {chain}")
-    await update.message.reply_text(
-        "\n".join(lines), parse_mode=ParseMode.HTML
-    )
-
-
-async def cmd_credits(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """`/credits` — show remaining OpenRouter credits."""
-    if update.message is None:
-        return
-
-    config: Config = context.application.bot_data["config"]
-    api_key = config.openrouter.management_key or config.openrouter.api_key
-    try:
-        credits = await get_openrouter_credits(api_key)
-    except OpenRouterCreditError as exc:
-        await update.message.reply_text(
-            f"⚠️ Could not fetch OpenRouter credits: <code>{h(exc)}</code>",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    await update.message.reply_text(
-        _format_openrouter_credits(credits),
-        parse_mode=ParseMode.HTML,
-    )
-
-
-def _format_openrouter_credits(credits: OpenRouterCredits) -> str:
-    return (
-        "<b>OpenRouter Credits</b>\n"
-        f"Remaining: <code>{credits.remaining:.2f}</code>\n"
-        f"Purchased: <code>{credits.total_credits:.2f}</code>\n"
-        f"Used: <code>{credits.total_usage:.2f}</code>"
-    )
+from src.database.repository import list_sessions
 
 
 async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -207,22 +61,17 @@ async def cmd_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         else "<b>Sessions</b> (most recent)"
     )
     lines = [header, ""]
-    for s in sessions:
-        step = s.current_step_id or "—"
+    for session in sessions:
+        step = session.current_step_id or "—"
         lines.append(
-            f"• <code>#{h(s.id)}</code> — <b>{h(s.title)}</b>\n"
-            f"   status: <code>{h(s.status)}</code>  "
+            f"• <code>#{h(session.id)}</code> — <b>{h(session.title)}</b>\n"
+            f"   status: <code>{h(session.status)}</code>  "
             f"step: <code>{h(step)}</code>  "
-            f"workflow: <code>{h(s.workflow_id or '—')}</code>"
+            f"workflow: <code>{h(session.workflow_id or '—')}</code>"
         )
     await update.message.reply_text(
         "\n".join(lines), parse_mode=ParseMode.HTML
     )
-
-
-# ---------------------------------------------------------------------------
-# Workflow lifecycle commands (Milestone 3)
-# ---------------------------------------------------------------------------
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -255,6 +104,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             bot=context.bot,
             chat_id=update.effective_chat.id,
             config=config,
+            message_thread_id=update_message_thread_id(update),
         )
     except KeyError:
         await update.message.reply_text(
@@ -344,6 +194,9 @@ async def cmd_resume(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             bot=context.bot,
             chat_id=update.effective_chat.id,
             config=config,
+            message_thread_id=(
+                session_message_thread_id(session) or update_message_thread_id(update)
+            ),
         ),
         name=f"workflow:{session.id}",
     )
@@ -391,11 +244,6 @@ async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         f"🛑 Cancelled session <code>#{h(session_id)}</code>.",
         parse_mode=ParseMode.HTML,
     )
-
-
-# ---------------------------------------------------------------------------
-# Stubs for commands that arrive in Milestone 4.
-# ---------------------------------------------------------------------------
 
 
 async def cmd_not_yet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
