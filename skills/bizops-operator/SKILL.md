@@ -21,7 +21,7 @@ processes, dashboards, owners, recurring checks, and automations.
 ## Preferred MCP Access
 
 - Notion MCP for SOPs, tasks, and operating dashboards.
-- Google Workspace MCP for docs, sheets, and drive files.
+- File storage or spreadsheet MCP for docs, sheets, and shared files.
 - Slack or Telegram MCP for notifications and approvals.
 - PostgreSQL or analytics MCP in read-only mode for KPI data.
 

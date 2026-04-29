@@ -54,23 +54,13 @@ class OpenRouterConfig(BaseModel):
 class NotionConfig(BaseModel):
     api_key: str = ""
     default_database_id: str = ""
-
-
-class GoogleDocsConfig(BaseModel):
-    oauth_token: str = ""
-    folder_id: str = ""
-
-
-class GoogleCalendarConfig(BaseModel):
-    calendar_id: str = "primary"
+    calendar_database_id: str = ""
     timezone: str = "Asia/Singapore"
-    oauth_token: str = ""
-    refresh_token: str = ""
-    client_id: str = ""
-    client_secret: str = ""
-    service_account_file: str = ""
-    delegated_user: str = ""
     max_results: int = 20
+
+    @property
+    def calendar_db_id(self) -> str:
+        return self.calendar_database_id.strip() or self.default_database_id.strip()
 
 
 class GitHubRepoConfig(BaseModel):
@@ -108,10 +98,6 @@ class GitHubConfig(BaseModel):
 
 class MCPConfig(BaseModel):
     notion: NotionConfig = Field(default_factory=NotionConfig)
-    google_docs: GoogleDocsConfig = Field(default_factory=GoogleDocsConfig)
-    google_calendar: GoogleCalendarConfig = Field(
-        default_factory=GoogleCalendarConfig
-    )
     github: GitHubConfig = Field(default_factory=GitHubConfig)
 
 

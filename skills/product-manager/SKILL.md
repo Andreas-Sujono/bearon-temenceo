@@ -23,7 +23,7 @@ decisions that design, engineering, marketing, and operations can execute.
 ## Preferred MCP Access
 
 - Notion MCP for PRDs, roadmaps, and task databases.
-- Google Drive or Google Docs MCP for reviewable documents.
+- Notion or file storage MCP for reviewable documents.
 - GitHub MCP read access for checking existing issues, discussions, and
   implementation constraints.
 

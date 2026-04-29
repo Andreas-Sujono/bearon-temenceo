@@ -3,7 +3,6 @@
 Agent SOUL prompts instruct the model to emit artifact tags like:
     [ARTIFACT:notion:https://notion.so/...]
     [ARTIFACT:github_pr:https://github.com/.../pull/42]
-    [ARTIFACT:gdocs:https://docs.google.com/...]
 
 This module parses them out so the coordinator can render clickable links
 and store the structured artifacts on the session step.
@@ -23,8 +22,6 @@ _ALLOWED_HOSTS = {
     "docs.github.com",
     "notion.so",
     "www.notion.so",
-    "docs.google.com",
-    "drive.google.com",
 }
 _ALLOWED_SUFFIXES = (
     ".notion.site",

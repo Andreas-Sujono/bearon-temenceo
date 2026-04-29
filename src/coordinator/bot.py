@@ -76,6 +76,12 @@ def build_application(config: Config) -> Application:
         CommandHandler("credits", owner_command(cmd_handlers.cmd_credits))
     )
     app.add_handler(
+        MessageHandler(
+            filters.Regex(r"^/calendar-week(?:@[A-Za-z0-9_]+)?(?:\s|$)"),
+            owner_command(cmd_handlers.cmd_calendar_week),
+        )
+    )
+    app.add_handler(
         CommandHandler("calendar", owner_command(cmd_handlers.cmd_calendar))
     )
     app.add_handler(

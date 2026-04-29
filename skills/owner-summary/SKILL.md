@@ -22,7 +22,7 @@ the owner must decide.
 
 - Notion MCP for final decision records.
 - GitHub MCP read access for PR, issue, CI, and release status.
-- Google Docs MCP for stakeholder-ready briefs.
+- Notion or file storage MCP for stakeholder-ready briefs.
 
 ## Output Contract
 

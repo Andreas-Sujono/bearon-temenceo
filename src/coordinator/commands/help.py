@@ -44,7 +44,8 @@ def _help_text(config: Config) -> str:
   <code>/agents</code> — list agents
   <code>/workflows</code> — list workflow templates
   <code>/credits</code> — OpenRouter credit balance
-  <code>/calendar</code> — today's Google Calendar schedule
+  <code>/calendar</code> — today's Notion calendar schedule
+  <code>/calendar-week</code> — next 7 days of Notion calendar events
   <code>/news_today</code> or <code>/news-today</code> — today's news digest
   <code>/help</code> — this message
 """

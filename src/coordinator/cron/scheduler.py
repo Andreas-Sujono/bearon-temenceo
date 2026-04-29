@@ -22,6 +22,7 @@ CommandRenderer = Callable[[Config], Awaitable[CommandOutput]]
 
 COMMAND_RENDERERS: dict[str, CommandRenderer] = {
     "calendar": commands.render_calendar_command,
+    "calendar-week": commands.render_calendar_week_command,
     "news-today": commands.render_news_today_command,
     "news_today": commands.render_news_today_command,
 }

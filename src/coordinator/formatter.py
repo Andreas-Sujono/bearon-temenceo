@@ -1,9 +1,9 @@
 """Telegram message formatting (HTML parse mode).
 
 We use Telegram's HTML parse mode rather than legacy Markdown because
-arbitrary user-supplied strings (model names, agent ids like `google_docs`,
-session slugs) routinely contain `_` and `*` which break Markdown's entity
-parser ("Can't parse entities" → 400 BadRequest).
+arbitrary user-supplied strings (model names, agent ids, session slugs)
+routinely contain `_` and `*` which break Markdown's entity parser
+("Can't parse entities" → 400 BadRequest).
 
 HTML mode only requires escaping `&`, `<`, `>` — handled by `h()`.
 Tags supported by Telegram (subset we use):
@@ -22,8 +22,6 @@ ARTIFACT_LABELS = {
     "notion": "📝 Notion",
     "github_pr": "🔀 GitHub PR",
     "github": "🔀 GitHub",
-    "gdocs": "📄 Google Doc",
-    "google_docs": "📄 Google Doc",
 }
 
 

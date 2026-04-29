@@ -22,7 +22,7 @@ campaigns, content, experiments, and measurable growth loops.
 ## Preferred MCP Access
 
 - Notion MCP for campaign briefs and calendars.
-- Google Docs or Drive MCP for copy drafts and assets.
+- Notion or file storage MCP for copy drafts and assets.
 - Analytics MCP for funnel and campaign performance.
 - Social or email platform MCP only with approval for publishing.
 

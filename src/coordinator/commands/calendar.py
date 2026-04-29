@@ -1,5 +1,8 @@
-"""Google Calendar Telegram command."""
+"""Notion calendar Telegram command."""
 from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from telegram import Update
 from telegram.constants import ParseMode
@@ -11,12 +14,13 @@ from src.coordinator.commands.calendar_client import (
     CalendarConfigError,
     CalendarEvent,
     list_today_events,
+    list_upcoming_events,
 )
 from src.coordinator.formatter import h
 
 
 async def cmd_calendar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """`/calendar` — show today's Google Calendar schedule."""
+    """`/calendar` — show today's Notion calendar schedule."""
     if update.message is None:
         return
 
@@ -29,23 +33,52 @@ async def cmd_calendar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     )
 
 
+async def cmd_calendar_week(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+) -> None:
+    """`/calendar-week` — show the next 7 days of Notion calendar events."""
+    if update.message is None:
+        return
+
+    config: Config = context.application.bot_data["config"]
+    text = await render_calendar_week_command(config)
+    await update.message.reply_text(
+        text,
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+    )
+
+
 async def render_calendar_command(config: Config) -> str:
     """Render the `/calendar` response for manual and scheduled sends."""
     try:
-        events = await list_today_events(config.mcp.google_calendar)
+        events = await list_today_events(config.mcp.notion)
     except CalendarConfigError as exc:
         return f"⚠️ Calendar is not configured: <code>{h(str(exc))}</code>"
     except CalendarAPIError as exc:
-        return f"⚠️ Could not fetch Google Calendar: <code>{h(str(exc))}</code>"
+        return f"⚠️ Could not fetch Notion calendar: <code>{h(str(exc))}</code>"
 
     return _format_calendar_events(events, config)
 
 
+async def render_calendar_week_command(config: Config) -> str:
+    """Render the `/calendar-week` response."""
+    try:
+        events = await list_upcoming_events(config.mcp.notion, days=7)
+    except CalendarConfigError as exc:
+        return f"⚠️ Calendar is not configured: <code>{h(str(exc))}</code>"
+    except CalendarAPIError as exc:
+        return f"⚠️ Could not fetch Notion calendar: <code>{h(str(exc))}</code>"
+
+    return _format_calendar_week_events(events, config)
+
+
 def _format_calendar_events(events: list[CalendarEvent], config: Config) -> str:
-    calendar = config.mcp.google_calendar
+    notion = config.mcp.notion
     lines = [
         f"<b>Today's Schedule</b>",
-        f"<i>{h(calendar.timezone)} · {h(calendar.calendar_id)}</i>",
+        f"<i>{h(notion.timezone)} · Notion</i>",
         "",
     ]
     if not events:
@@ -56,6 +89,46 @@ def _format_calendar_events(events: list[CalendarEvent], config: Config) -> str:
         lines.append(_format_calendar_event(event))
 
     text = "\n".join(lines)
+    max_len = max(500, config.limits.max_message_length)
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 40].rstrip() + "\n\n<i>Schedule truncated.</i>"
+
+
+def _format_calendar_week_events(
+    events: list[CalendarEvent],
+    config: Config,
+) -> str:
+    tz = ZoneInfo(config.mcp.notion.timezone)
+    today = datetime.now(tz).date()
+    days = [today + timedelta(days=offset) for offset in range(7)]
+    events_by_day = {day: _events_for_day(events, day, tz) for day in days}
+
+    lines = [
+        "<b>Next 7 Days</b>",
+        f"<i>{h(config.mcp.notion.timezone)} · Notion</i>",
+        "",
+    ]
+    if not any(events_by_day.values()):
+        lines.append("No events in the next 7 days.")
+        return "\n".join(lines)
+
+    for day in days:
+        day_events = events_by_day[day]
+        day_label = f"{day.strftime('%a, %b')} {day.day}"
+        lines.append(f"<b>{h(day_label)}</b>")
+        if not day_events:
+            lines.append("No events.")
+        else:
+            for event in day_events[:5]:
+                lines.append(_format_calendar_event(event))
+            if len(day_events) > 5:
+                remaining = len(day_events) - 5
+                suffix = "s" if remaining != 1 else ""
+                lines.append(f"<i>+{remaining} more event{suffix}</i>")
+        lines.append("")
+
+    text = "\n".join(lines).rstrip()
     max_len = max(500, config.limits.max_message_length)
     if len(text) <= max_len:
         return text
@@ -82,3 +155,19 @@ def _format_event_time(event: CalendarEvent) -> str:
         return start
     end = event.ends_at.strftime("%H:%M")
     return f"{start}-{end}"
+
+
+def _events_for_day(
+    events: list[CalendarEvent],
+    day: date,
+    tz: ZoneInfo,
+) -> list[CalendarEvent]:
+    start = datetime.combine(day, datetime.min.time(), tzinfo=tz)
+    end = start + timedelta(days=1)
+    return [
+        event
+        for event in events
+        if event.starts_at is not None
+        and event.starts_at < end
+        and (event.ends_at or event.starts_at) >= start
+    ]

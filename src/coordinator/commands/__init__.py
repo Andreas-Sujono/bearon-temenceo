@@ -5,7 +5,12 @@ integration small and easy to reason about.
 """
 from __future__ import annotations
 
-from src.coordinator.commands.calendar import cmd_calendar, render_calendar_command
+from src.coordinator.commands.calendar import (
+    cmd_calendar,
+    cmd_calendar_week,
+    render_calendar_command,
+    render_calendar_week_command,
+)
 from src.coordinator.commands.discovery import (
     cmd_agents,
     cmd_credits,
@@ -28,6 +33,7 @@ from src.coordinator.commands.sessions import (
 __all__ = [
     "cmd_agents",
     "cmd_calendar",
+    "cmd_calendar_week",
     "cmd_cancel",
     "cmd_credits",
     "cmd_help",
@@ -39,5 +45,6 @@ __all__ = [
     "cmd_status",
     "cmd_workflows",
     "render_calendar_command",
+    "render_calendar_week_command",
     "render_news_today_command",
 ]

@@ -7,7 +7,7 @@ Summary, and future agents such as BizOps or Marketing.
 
 > Status: Coordinator, Postgres persistence, Nanobot subprocess execution,
 > owner-gated Telegram commands, restart/resume handling, artifact validation,
-> multi-repo GitHub registry, direct Google Calendar schedule lookup, workflow
+> multi-repo GitHub registry, direct Notion calendar schedule lookup, workflow
 > handoff limits, and workspace skills are implemented. Redis is present but
 > not yet used as a durable event queue.
 
@@ -60,13 +60,10 @@ Required for the bot to start:
 
 Optional MCP / repository values:
 `NOTION_API_KEY`, `NOTION_DATABASE_ID`, `GITHUB_TOKEN`, `GITHUB_REPO`,
-`GITHUB_APP_FE_REPO`,`GITHUB_APP_BE_REPO`, `GITHUB_MARKETING_SITE_REPO`.
+`GITHUB_APP_FE_REPO`,`GITHUB_APP_BE_REPO`.
 
-Optional direct Google Calendar values for the `/calendar` command:
-`GOOGLE_CALENDAR_ID`, `GOOGLE_CALENDAR_TIMEZONE`,
-`GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`,
-`GOOGLE_CALENDAR_REFRESH_TOKEN`, `GOOGLE_CALENDAR_OAUTH_TOKEN`,
-`GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE`, `GOOGLE_CALENDAR_DELEGATED_USER`.
+Optional Notion calendar values for the `/calendar` and `/calendar-week` commands:
+`NOTION_CALENDAR_DATABASE_ID`, `NOTION_CALENDAR_TIMEZONE`.
 
 > Note: Notion access uses the official `@notionhq/notion-mcp-server` running
 > over stdio inside the coordinator container. Set `NOTION_API_KEY` to a Notion
@@ -104,38 +101,24 @@ branches, issues, or PRs. Keep each entry small and explicit:
 
 Leave optional repo env vars blank until you want agents to consider them.
 
-### Google Calendar command
+### Notion calendar command
 
-`/calendar` is a direct Coordinator command, not an agent workflow. It calls
-the Google Calendar API's `events.list` endpoint for today's schedule, formats
-the events for Telegram, and returns without invoking Nanobot or an LLM.
+`/calendar` and `/calendar-week` are direct Coordinator commands, not agent
+workflows. They call the Notion API for pages in a calendar database, format
+the events for Telegram, and return without invoking Nanobot or an LLM. The
+integration auto-detects the first Notion database property with type `date`;
+title and optional `Location` / `Place` / `Where` / `Venue` properties are
+used when present.
 
-For a user-owned calendar, configure OAuth refresh credentials:
-
-```env
-GOOGLE_CALENDAR_ID=primary
-GOOGLE_CALENDAR_TIMEZONE=Asia/Singapore
-GOOGLE_CALENDAR_CLIENT_ID=...
-GOOGLE_CALENDAR_CLIENT_SECRET=...
-GOOGLE_CALENDAR_REFRESH_TOKEN=...
-```
-
-For a quick test, you can use a short-lived access token:
+By default, `/calendar` reads from `NOTION_DATABASE_ID`. To use a separate
+database for calendar events, set:
 
 ```env
-GOOGLE_CALENDAR_OAUTH_TOKEN=...
+NOTION_CALENDAR_DATABASE_ID=...
+NOTION_CALENDAR_TIMEZONE=Asia/Singapore
 ```
 
-For service-account auth, share the target calendar with the service-account
-email and set:
-
-```env
-GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE=/path/to/service-account.json
-GOOGLE_CALENDAR_ID=calendar-id@example.com
-```
-
-If you use Google Workspace domain-wide delegation, also set
-`GOOGLE_CALENDAR_DELEGATED_USER` to the user whose calendar should be read.
+Share that database with the Notion integration that owns `NOTION_API_KEY`.
 
 ### Automatic command cron
 
@@ -232,7 +215,8 @@ In your configured group:
 /help                                        # all commands
 /agents                                      # see the four configured agents
 /workflows                                   # see workflow templates
-/calendar                                    # today's Google Calendar schedule
+/calendar                                    # today's Notion calendar schedule
+/calendar-week                               # next 7 days, max 5 events per day
 /news_today                                  # today's news and market digest
 /news-today                                  # same command, hyphen alias
 
@@ -477,8 +461,8 @@ Disable privacy mode in BotFather (`/setprivacy` → `Disable`) and confirm
 
 **Command says only owners can use it**
 Set `OWNER_TELEGRAM_USER_ID` to your numeric Telegram user id. Owner-gated
-commands include `/calendar`, `/list`, `/start`, `/status`, `/resume`, and
-`/cancel`. The news digest is also owner-gated as `/news_today` and
+commands include `/calendar`, `/calendar-week`, `/list`, `/start`, `/status`,
+`/resume`, and `/cancel`. The news digest is also owner-gated as `/news_today` and
 `/news-today`.
 
 **`environment variable 'X' referenced in config is not set`**
@@ -498,11 +482,9 @@ the reference. Optional variables can use `${VAR:-}` in `config.yaml`.
    `docker compose exec coordinator notion-mcp-server --help`.
 
 **`/calendar` says Calendar is not configured**
-Set one supported auth path in `.env`: refresh-token OAuth credentials,
-`GOOGLE_CALENDAR_OAUTH_TOKEN`, or `GOOGLE_CALENDAR_SERVICE_ACCOUNT_FILE`.
-For service accounts, remember to share the Google Calendar with the service
-account email; `primary` usually only works with user OAuth, not a standalone
-service account.
+Set `NOTION_API_KEY` and either `NOTION_DATABASE_ID` or
+`NOTION_CALENDAR_DATABASE_ID` in `.env`. Share the chosen database with the
+Notion integration, and make sure the database has at least one date property.
 
 **`/news_today` cannot fetch today's news**
 The command calls `https://api.bearon.studio/news` directly from the

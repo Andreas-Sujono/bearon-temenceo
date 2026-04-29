@@ -23,7 +23,7 @@ navigation, screen layout, or information architecture.
 ## Preferred MCP Access
 
 - Notion MCP for creative briefs and asset specs.
-- Google Drive or file storage MCP for creative references and exported assets.
+- File storage MCP for creative references and exported assets.
 - GitHub MCP only for marketing/content repositories, not product app layout work.
 
 ## Output Contract
