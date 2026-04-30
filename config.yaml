@@ -28,6 +28,22 @@ openrouter:
   api_key: "${OPENROUTER_API_KEY}"
   management_key: "${OPENROUTER_MANAGEMENT_KEY:-}"
 
+# -- Calendar Aggregation --
+# Multiple sources are merged for /calendar and /calendar-week.
+# Notion is configured under mcp.notion below; ICS feeds (Google Calendar
+# secret iCal URLs, etc.) are listed here. Empty URLs are dropped.
+calendar:
+  timezone: "${CALENDAR_TIMEZONE:-Asia/Singapore}"
+  max_results: 50
+  include_notion: false
+  ics_sources:
+    - name: "personal"
+      url: "${GOOGLE_ICAL_PERSONAL:-}"
+    - name: "work"
+      url: "${GOOGLE_ICAL_WORK:-}"
+    - name: "extra"
+      url: "${GOOGLE_ICAL_EXTRA:-}"
+
 # -- MCP Integrations --
 mcp:
   notion:

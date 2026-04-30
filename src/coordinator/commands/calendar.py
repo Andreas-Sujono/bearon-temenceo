@@ -13,8 +13,11 @@ from src.coordinator.commands.calendar_client import (
     CalendarAPIError,
     CalendarConfigError,
     CalendarEvent,
-    list_today_events,
-    list_upcoming_events,
+)
+from src.coordinator.commands.calendar_sources import (
+    aggregate_today_events,
+    aggregate_upcoming_events,
+    build_calendar_sources,
 )
 from src.coordinator.formatter import h
 
@@ -52,33 +55,35 @@ async def cmd_calendar_week(
 
 async def render_calendar_command(config: Config) -> str:
     """Render the `/calendar` response for manual and scheduled sends."""
+    sources = build_calendar_sources(config)
     try:
-        events = await list_today_events(config.mcp.notion)
+        events = await aggregate_today_events(sources)
     except CalendarConfigError as exc:
         return f"⚠️ Calendar is not configured: <code>{h(str(exc))}</code>"
     except CalendarAPIError as exc:
-        return f"⚠️ Could not fetch Notion calendar: <code>{h(str(exc))}</code>"
+        return f"⚠️ Could not fetch calendar: <code>{h(str(exc))}</code>"
 
     return _format_calendar_events(events, config)
 
 
 async def render_calendar_week_command(config: Config) -> str:
     """Render the `/calendar-week` response."""
+    sources = build_calendar_sources(config)
     try:
-        events = await list_upcoming_events(config.mcp.notion, days=7)
+        events = await aggregate_upcoming_events(sources, days=7)
     except CalendarConfigError as exc:
         return f"⚠️ Calendar is not configured: <code>{h(str(exc))}</code>"
     except CalendarAPIError as exc:
-        return f"⚠️ Could not fetch Notion calendar: <code>{h(str(exc))}</code>"
+        return f"⚠️ Could not fetch calendar: <code>{h(str(exc))}</code>"
 
     return _format_calendar_week_events(events, config)
 
 
 def _format_calendar_events(events: list[CalendarEvent], config: Config) -> str:
-    notion = config.mcp.notion
+    tz_label = config.calendar.timezone
     lines = [
         f"<b>Today's Schedule</b>",
-        f"<i>{h(notion.timezone)} · Notion</i>",
+        f"<i>{h(tz_label)} · {h(_sources_label(events))}</i>",
         "",
     ]
     if not events:
@@ -99,14 +104,14 @@ def _format_calendar_week_events(
     events: list[CalendarEvent],
     config: Config,
 ) -> str:
-    tz = ZoneInfo(config.mcp.notion.timezone)
+    tz = ZoneInfo(config.calendar.timezone)
     today = datetime.now(tz).date()
     days = [today + timedelta(days=offset) for offset in range(7)]
     events_by_day = {day: _events_for_day(events, day, tz) for day in days}
 
     lines = [
         "<b>Next 7 Days</b>",
-        f"<i>{h(config.mcp.notion.timezone)} · Notion</i>",
+        f"<i>{h(config.calendar.timezone)} · {h(_sources_label(events))}</i>",
         "",
     ]
     if not any(events_by_day.values()):
@@ -137,12 +142,25 @@ def _format_calendar_week_events(
 
 def _format_calendar_event(event: CalendarEvent) -> str:
     time_label = _format_event_time(event)
-    parts = [f"<b>{h(time_label)}</b>  {h(event.summary)}"]
+    title = h(event.summary)
+    if event.source:
+        title = f"{title} <i>· {h(event.source)}</i>"
+    parts = [f"<b>{h(time_label)}</b>  {title}"]
     if event.location:
         parts.append(f"   📍 {h(event.location)}")
     if event.html_link:
         parts.append(f"   <a href=\"{h(event.html_link)}\">Open event</a>")
     return "\n".join(parts)
+
+
+def _sources_label(events: list[CalendarEvent]) -> str:
+    names: list[str] = []
+    for event in events:
+        if event.source and event.source not in names:
+            names.append(event.source)
+    if not names:
+        return "calendar"
+    return ", ".join(names)
 
 
 def _format_event_time(event: CalendarEvent) -> str:

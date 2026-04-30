@@ -101,6 +101,29 @@ class MCPConfig(BaseModel):
     github: GitHubConfig = Field(default_factory=GitHubConfig)
 
 
+class IcsCalendarSourceConfig(BaseModel):
+    name: str
+    url: str = ""
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.url.strip())
+
+
+class CalendarConfig(BaseModel):
+    timezone: str = "Asia/Singapore"
+    max_results: int = 50
+    include_notion: bool = True
+    ics_sources: list[IcsCalendarSourceConfig] = Field(default_factory=list)
+
+    @field_validator("ics_sources")
+    @classmethod
+    def _drop_empty_sources(
+        cls, sources: list[IcsCalendarSourceConfig]
+    ) -> list[IcsCalendarSourceConfig]:
+        return [s for s in sources if s.enabled]
+
+
 class AgentConfig(BaseModel):
     id: str
     name: str
@@ -186,6 +209,7 @@ class Config(BaseModel):
     redis: RedisConfig
     openrouter: OpenRouterConfig
     mcp: MCPConfig = Field(default_factory=MCPConfig)
+    calendar: CalendarConfig = Field(default_factory=CalendarConfig)
     agents: list[AgentConfig]
     workflows: list[WorkflowConfig]
     limits: Limits = Field(default_factory=Limits)

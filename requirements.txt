@@ -20,6 +20,10 @@ structlog==24.4.0
 python-slugify==8.0.4
 certifi==2026.4.22
 
+# Calendar (ICS feed parsing for /calendar aggregation)
+icalendar==6.1.0
+recurring-ical-events==3.5.1
+
 # Nanobot agent runtime
 nanobot-ai==0.1.5.post2
 

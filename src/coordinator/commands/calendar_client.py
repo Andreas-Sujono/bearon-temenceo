@@ -35,6 +35,8 @@ class CalendarEvent:
     all_day: bool
     location: str = ""
     html_link: str = ""
+    source: str = ""
+    uid: str = ""
 
 
 def calendar_enabled(config: NotionConfig) -> bool:
