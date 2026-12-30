@@ -11,7 +11,7 @@ llm:
       api_base: "https://api.commandcode.ai/provider/v1"
       api_key: "${COMMANDCODE_API_KEY}"
       credits_url: "https://api.commandcode.ai/alpha/billing/credits"   # for /credits
-      model: "moonshotai/Kimi-K3"
+      model: "moonshotai/Kimi-K3.2-Flash"
       router_model: "moonshotai/Kimi-K3.2-Flash"   # small and fast; picks the agent for each message (default: model)
       reasoning_effort: "low"     # low | medium | high; higher is slower
     openrouter:
