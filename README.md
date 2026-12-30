@@ -69,6 +69,15 @@ docker compose down              # stop
 
 Memory is kept in the `temenceo_data` volume. `docker compose down -v` deletes it.
 
+### On a hosting platform (Northflank, Coolify, ...)
+
+1. Deploy the repo with its `Dockerfile`, as one always-on instance. It needs no port.
+2. Add every variable from `.env.example` as an environment variable.
+3. Add a persistent volume at `/app/data`. Without it, memory and chats are lost on each deploy.
+4. Stop any other running copy of the bot.
+
+`config.yaml` and `SYSTEM_PROMPT.md` are part of the image, so redeploy after changing them.
+
 ### Check that it works
 
 The log shows `started: llm=...` and `listening as @your_bot`. Open the bot in Telegram, press Start and send a message. The first message also connects the tools, and the log shows `bearon: N tools`.
