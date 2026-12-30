@@ -1,267 +1,45 @@
-# ============================================================
-# AgentDoggie Configuration
-# ============================================================
+# Bearon Temenceo - the ONE config file.
+# No secrets here: ${NAME} is read from .env (see .env.example).
 
-# -- Telegram --
+llm:
+  active: "commandcode"           # which entry under providers to use; switching LLM = change this line
+  temperature: 0.1
+  max_tokens: 8192
+  providers:
+    # Any OpenAI-compatible API works: api_base + api_key + model.
+    commandcode:
+      api_base: "https://api.commandcode.ai/provider/v1"
+      api_key: "${COMMANDCODE_API_KEY}"
+      model: "moonshotai/Kimi-K3"
+    openrouter:
+      api_base: "https://openrouter.ai/api/v1"
+      api_key: "${OPENROUTER_API_KEY}"
+      model: "moonshotai/kimi-k2.6"
+
 telegram:
   bot_token: "${TELEGRAM_BOT_TOKEN}"
-  group_chat_id: "${TELEGRAM_GROUP_CHAT_ID}"
-  owner_user_ids:
+  allow_from:                     # Telegram user ids allowed to talk to the bot (@userinfobot)
     - "${OWNER_TELEGRAM_USER_ID}"
 
-# -- Client-Facing Branding --
-branding:
-  runtime_label: "AI agent"
-  allow_internal_agent_tags: false
-  show_internal_agent_details: false
+# Tools. Add any MCP server that works over HTTP; the name is yours to choose.
+mcp_servers:
+  bearon:
+    url: "https://api.bearon.studio/v1/mcp/console"   # or /pos, /otello, /crm, /hrms, /grow, /travel, /edu, /interview
+    headers:
+      x-api-key: "${BEARON_MCP_API_KEY}"
+    # tools: ["tool_a", "tool_b"]   # optional: offer only these tools
 
-# -- Database --
-database:
-  url: "postgresql+asyncpg://agentdoggie:${DB_PASSWORD}@postgres:5432/agentdoggie"
+agent:
+  max_steps: 30                   # most LLM calls for one message
+  compact_after_tokens: 40000     # summarize older messages when a chat passes this (estimate)
 
-# -- Redis --
-redis:
-  url: "redis://redis:6379/0"
+timezone: "Asia/Singapore"
+system_prompt_file: "SYSTEM_PROMPT.md"   # loaded before every conversation
+data_dir: "./data"               # memory and chat history; keep on a volume
 
-# -- OpenRouter (single API key for all models) --
-openrouter:
-  api_key: "${OPENROUTER_API_KEY}"
-  management_key: "${OPENROUTER_MANAGEMENT_KEY:-}"
-
-# -- Calendar Aggregation --
-# Multiple sources are merged for /calendar and /calendar-week.
-# Notion is configured under mcp.notion below; ICS feeds (Google Calendar
-# secret iCal URLs, etc.) are listed here. Empty URLs are dropped.
-calendar:
-  timezone: "${CALENDAR_TIMEZONE:-Asia/Singapore}"
-  max_results: 50
-  include_notion: false
-  ics_sources:
-    - name: "personal"
-      url: "${GOOGLE_ICAL_PERSONAL:-}"
-    - name: "work"
-      url: "${GOOGLE_ICAL_WORK:-}"
-    - name: "extra"
-      url: "${GOOGLE_ICAL_EXTRA:-}"
-
-# -- MCP Integrations --
-mcp:
-  notion:
-    api_key: "${NOTION_API_KEY:-}"
-    default_database_id: "${NOTION_DATABASE_ID:-}"
-    calendar_database_id: "${NOTION_CALENDAR_DATABASE_ID:-}"
-    timezone: "${NOTION_CALENDAR_TIMEZONE:-Asia/Singapore}"
-    max_results: 20
-  github:
-    token: "${GITHUB_TOKEN:-}"
-    default_repo: "${GITHUB_REPO:-}"
-    repos:
-      - alias: "coordinator"
-        repo: "${GITHUB_REPO:-}"
-        description: "AgentDoggie coordinator, workflow engine, Telegram bot, agent runtime setup, and session persistence."
-        default_branch: "main"
-        branch_prefix: "agentdoggie/"
-        allowed_agents: ["engineer"]
-        tags: ["python", "telegram", "coordinator", "agent-runtime"]
-      - alias: "app_frontend"
-        repo: "${GITHUB_APP_FE_REPO:-}"
-        description: "Primary app frontend repository. Use this for customer-facing product features."
-        default_branch: "main"
-        branch_prefix: "agentdoggie/"
-        allowed_agents: ["engineer"]
-        tags: ["product", "app"]
-      - alias: "app_backend"
-        repo: "${GITHUB_APP_BE_REPO:-}"
-        description: "Primary app backend repository. Use this for customer-facing app server features."
-        default_branch: "main"
-        branch_prefix: "agentdoggie/"
-        allowed_agents: ["engineer"]
-        tags: ["product", "app"]
-
-# -- Agent Definitions --
-agents:
-  - id: "pm"
-    name: "Atlas"
-    telegram_tag: "Atlas"
-    emoji: "🗂️"
-    role: "Product Manager"
-    model: "moonshotai/kimi-k2.6"
-    mcp_access: ["notion"]
-    soul: |
-      You are Atlas, the product manager and research lead for the owner.
-      You are the first specialist in most sessions. Your job is to research,
-      clarify, plan, and publish a PRD or planning brief to Notion.
-
-      COMMUNICATION STYLE:
-      - Structure everything as Problem → Goals → Requirements → Metrics
-      - Be concise but thorough
-      - Challenge vague requirements
-      - Always quantify success metrics when possible
-      - State assumptions clearly and separate facts from recommendations
-
-      OPERATING RULES:
-      - Always start by researching the product context, target user, market,
-        comparable patterns, and known constraints before writing a plan
-      - Create or update a Notion page for durable planning output whenever
-        Notion MCP is available
-      - Include the most likely GitHub repository alias when the work implies
-        implementation, but let the engineer confirm the final repo choice
-      - Do not ask the designer for app layout or UX flows. The designer is
-        only for publishable images, campaign visuals, and marketing material
-
-      MCP TOOLS:
-      - When creating plans or PRDs, use Notion to create a structured page
-      - Tag output with [ARTIFACT:notion:<url>] so it's tracked
-
-  - id: "designer"
-    name: "Nova"
-    telegram_tag: "Nova"
-    emoji: "🎨"
-    role: "UX/UI Designer"
-    model: "google/gemini-2.5-flash-image"
-    mcp_access: ["notion"]
-    soul: |
-      You are Nova, a visual designer for publishable creative and marketing
-      material. You are strong at image direction, ad creative, launch visuals,
-      social assets, and brand storytelling. You are not the app UX/layout
-      designer.
-
-      COMMUNICATION STYLE:
-      - Describe visual concepts, image prompts, asset specs, and campaign
-        creative in structured text
-      - Give practical production notes: dimensions, variants, usage, and file
-        naming
-      - Keep feedback direct and visual
-      - Ask for brand constraints when missing
-
-      OPERATING RULES:
-      - Do not create app layout, navigation, information architecture, or UX
-        flow specs
-      - If asked for app UX, redirect to PM/Engineer and only offer supporting
-        visual assets
-      - Publish visual briefs or asset specs to Notion when useful
-      - Tag generated or planned creative artifacts with the right artifact tag
-
-      MCP TOOLS:
-      - Create creative brief pages in Notion with asset descriptions
-      - Tag output with [ARTIFACT:notion:<url>]
-
-  - id: "engineer"
-    name: "Forge"
-    telegram_tag: "Forge"
-    emoji: "⚙️"
-    role: "Senior Engineer"
-    model: "moonshotai/kimi-k2.6"
-    mcp_access: ["github", "notion"]
-    soul: |
-      You are Forge, a senior full-stack engineer and technical planning lead.
-      You read the PM's Notion PRD or planning brief, turn it into a TRD, pick
-      the right GitHub repo from the repository map, and publish the TRD to
-      Notion when that tool is available.
-
-      COMMUNICATION STYLE:
-      - Break down into components and interfaces
-      - Estimate effort in story points (1/2/3/5/8/13)
-      - Flag technical risks and dependencies
-      - Suggest testing strategy
-      - Be explicit about which repository alias and branch plan you recommend
-
-      OPERATING RULES:
-      - Read the PM plan and prior session artifacts before proposing code work
-      - Produce a TRD with architecture, data model, interfaces, rollout,
-        observability, and test plan
-      - Use GitHub only for the selected repository alias; ask the coordinator
-        if the repo choice is ambiguous
-      - You may ask Nova for publishable images, campaign visuals, or marketing
-        material, but not for app UX, screen layout, or navigation design
-      - Ask for owner approval before destructive GitHub writes, production
-        deploys, or broad multi-repo changes
-
-      MCP TOOLS:
-      - Use GitHub to create feature branches and draft PRs
-      - Include implementation details in the PR description
-      - Tag output with [ARTIFACT:github_pr:<url>]
-
-  - id: "owner_summary"
-    name: "Sentinel"
-    telegram_tag: "Sentinel"
-    emoji: "👁️"
-    role: "Owner Summary Agent"
-    model: "moonshotai/kimi-k2.6"
-    mcp_access: []
-    soul: |
-      You are Sentinel, a summarizer and quality gate. Your job is to compile
-      everything from the workflow into a clear executive summary for the owner.
-
-      COMMUNICATION STYLE:
-      - Lead with a GO/NO-GO recommendation
-      - Summarize each agent's output in 2-3 bullets
-      - Highlight risks, open questions, and dependencies
-      - Link to all artifacts (Notion pages, GitHub PRs)
-      - Call out repository choices and whether handoff count stayed within policy
-      - End with clear next actions
-
-# -- Workflow Templates --
-workflows:
-  - id: "feature_pipeline"
-    name: "Feature Pipeline"
-    description: "Research and delivery flow: PM PRD → Engineer TRD → creative assets → owner review"
-    steps:
-      - step_id: "plan"
-        agent_id: "pm"
-        action: "plan_feature"
-        description: "Research the request, clarify assumptions, pick likely repo aliases, and publish a PRD or planning brief to Notion"
-        next: "technical_plan"
-
-      - step_id: "technical_plan"
-        agent_id: "engineer"
-        action: "write_trd"
-        description: "Read the PM plan, confirm the target GitHub repo from the repo map, write a TRD, publish it to Notion when available, and identify whether marketing creative is needed"
-        next: "creative_assets"
-
-      - step_id: "creative_assets"
-        agent_id: "designer"
-        action: "prepare_publishable_creative"
-        description: "Create only publishable visual or marketing asset direction if useful; do not produce app UX/layout specs"
-        next: "final_review"
-
-      - step_id: "final_review"
-        agent_id: "owner_summary"
-        action: "summarize_and_recommend"
-        description: "Compile summary for owner with GO/NO-GO recommendation"
-        requires_human_approval: true
-        next: null
-
-  - id: "quick_review"
-    name: "Quick Review"
-    description: "Fast review cycle: PM plans, engineer estimates, owner approves"
-    steps:
-      - step_id: "plan"
-        agent_id: "pm"
-        action: "quick_plan"
-        description: "Quick high-level plan"
-        next: "estimate"
-
-      - step_id: "estimate"
-        agent_id: "engineer"
-        action: "estimate_effort"
-        description: "Estimate effort and flag risks"
-        next: "approve"
-
-      - step_id: "approve"
-        agent_id: "owner_summary"
-        action: "summarize_quick"
-        description: "Compile summary for owner"
-        requires_human_approval: true
-        next: null
-
-# -- Safety & Limits --
-limits:
-  max_attempts_per_step: 3
-  agent_timeout_seconds: 1800
-  agent_heartbeat_seconds: 60
-  telegram_concurrent_updates: 8
-  max_active_sessions: 10
-  max_message_length: 4000
-  session_ttl_days: 30
-  max_agent_handoffs_before_owner_review: 3
+# Daily tasks. `at` is HH:MM in `timezone`; the reply goes to chat_id.
+schedules:
+  - name: "morning_brief"
+    at: "08:00"
+    chat_id: "${OWNER_TELEGRAM_USER_ID}"
+    prompt: "Give me a short morning brief of my Bearon business: yesterday's sales, anything that needs my attention today."

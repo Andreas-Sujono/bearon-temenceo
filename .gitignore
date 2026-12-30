@@ -1,31 +1,9 @@
-# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
 .venv/
-venv/
-env/
-
-# Environment
 .env
-.env.local
-
-# IDE
-.vscode/
-.idea/
-*.swp
-
-# OS
 .DS_Store
-Thumbs.db
-
-# Project
-agents/*/workspace/
-agents/*/config.json
 *.log
+
+# Memory and chat history
+data/
