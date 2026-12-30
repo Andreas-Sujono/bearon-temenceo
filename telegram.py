@@ -1,7 +1,7 @@
 """Telegram channel, over the Bot API with long polling (no public URL needed).
 
 A channel is what the agent talks through. Another one (WhatsApp, Slack, ...) needs
-the same three methods: run(on_message), send(chat_id, text) and typing(chat_id).
+the same three methods: run(on_message, menu), send(chat_id, text) and typing(chat_id).
 """
 import asyncio
 import html
@@ -17,16 +17,21 @@ MAX_CHARS = 3500  # Telegram allows 4096; the rest is room for formatting
 
 
 class Telegram:
-    def __init__(self, bot_token: str, allow_from: list):
+    def __init__(self, bot_token: str, allow_from: list, group_reply: str):
         self.url = f"https://api.telegram.org/bot{bot_token}"
         self.allow_from = {str(user_id) for user_id in allow_from or []}
+        self.group_reply = group_reply  # "auto" or "mention", see config.yaml
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15))
         self.turns: set[asyncio.Task] = set()  # asyncio needs a reference to running tasks
 
-    async def run(self, on_message) -> None:
+    async def run(self, on_message, menu: dict[str, str]) -> None:
         me = await self.api("getMe")
         mention = f"@{me['username']}"
         log.info("listening as %s", mention)
+        if self.group_reply == "auto" and not me.get("can_read_all_group_messages"):
+            log.warning("group privacy is on: untagged group messages will not arrive (see README, Groups)")
+        # The list Telegram shows when the user types "/".
+        await self.api("setMyCommands", commands=[{"command": c, "description": d[:256]} for c, d in menu.items()])
         offset = 0
         while True:
             try:
@@ -46,14 +51,22 @@ class Telegram:
 
                 chat_id = str(message["chat"]["id"])
                 text = message.get("text") or message.get("caption") or ""
+                addressed = True
                 if message["chat"]["type"] != "private":
-                    # In a group, answer only an @mention or a reply to the bot.
                     replied_to = (message.get("reply_to_message") or {}).get("from") or {}
-                    if mention.lower() not in text.lower() and replied_to.get("id") != me["id"]:
+                    addressed = mention.lower() in text.lower() or replied_to.get("id") == me["id"]
+                    command = re.match(r"/\w+(?:@(\w+))?(?:\s|$)", text)
+                    if command and command[1] and command[1].lower() != me["username"].lower():
+                        continue  # a command for another bot
+                    # Untagged: the agent decides, unless it is empty or a reply to someone else.
+                    if not addressed and not command and (self.group_reply != "auto" or not text or replied_to):
                         continue
                     text = re.sub(re.escape(mention), "", text, flags=re.IGNORECASE).strip()
 
-                turn = on_message(chat_id, text) if text else self.send(chat_id, "I can only read text for now.")
+                if text:
+                    turn = on_message(chat_id, text, addressed)
+                else:
+                    turn = self.send(chat_id, "I can only read text for now.")
                 task = asyncio.create_task(turn)
                 self.turns.add(task)
                 task.add_done_callback(self.turns.discard)
@@ -95,12 +108,11 @@ class Telegram:
             try:
                 response = await self.http.post(f"{self.url}/{method}", json=params)
                 data = response.json()
-            except httpx.ConnectError:
-                if attempt == 3:
-                    raise RuntimeError(f"Telegram {method}: no connection") from None
-                await asyncio.sleep(2 * attempt)
-                continue
             except (httpx.TransportError, ValueError) as error:
+                # For a reply, a rare duplicate is better than a lost answer.
+                if attempt < 3 and (method == "sendMessage" or isinstance(error, httpx.ConnectError)):
+                    await asyncio.sleep(2 * attempt)
+                    continue
                 raise RuntimeError(f"Telegram {method}: {type(error).__name__}") from None
             if data["ok"]:
                 return data["result"]

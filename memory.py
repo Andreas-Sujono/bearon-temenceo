@@ -1,7 +1,8 @@
 """Everything the agent keeps, as plain files:
 
   data/memory.md            long-term facts, one per line, shared by all chats
-  data/chats/<chat_id>.json summary of the older conversation + the recent messages
+  data/chats/<chat_id>.<agent>.json  summary of the older conversation + the recent messages
+  data/recent/<chat_id>.json         last few messages across all agents, for the router
 """
 import json
 from pathlib import Path
@@ -34,6 +35,8 @@ MEMORY_TOOLS = [
 class Memory:
     def __init__(self, data_dir: Path):
         self.facts_path = data_dir / "memory.md"
+        self.recent_dir = data_dir / "recent"
+        self.recent_dir.mkdir(parents=True, exist_ok=True)
         self.chats_dir = data_dir / "chats"
         self.chats_dir.mkdir(parents=True, exist_ok=True)
 
@@ -55,14 +58,21 @@ class Memory:
         self._write(self.facts_path, "\n".join(l for l in lines if l != line) + "\n")
         return "Removed."
 
-    def load_chat(self, chat_id: str) -> dict:
-        path = self.chats_dir / f"{chat_id}.json"
+    def load_recent(self, chat_id: str) -> dict:
+        path = self.recent_dir / f"{chat_id}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"agent": None, "lines": []}
+
+    def save_recent(self, chat_id: str, recent: dict) -> None:
+        self._write(self.recent_dir / f"{chat_id}.json", json.dumps(recent, ensure_ascii=False, indent=1))
+
+    def load_chat(self, session: str) -> dict:
+        path = self.chats_dir / f"{session}.json"
         if not path.exists():
             return {"summary": "", "messages": []}
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def save_chat(self, chat_id: str, chat: dict) -> None:
-        self._write(self.chats_dir / f"{chat_id}.json", json.dumps(chat, ensure_ascii=False, indent=1))
+    def save_chat(self, session: str, chat: dict) -> None:
+        self._write(self.chats_dir / f"{session}.json", json.dumps(chat, ensure_ascii=False, indent=1))
 
     def _write(self, path: Path, text: str) -> None:
         # Write then swap, so a crash never leaves half a file.

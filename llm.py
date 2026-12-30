@@ -6,6 +6,8 @@ different API, write another class with the same chat() method.
 import asyncio
 import logging
 import re
+import time
+from datetime import datetime, timezone
 
 import httpx
 
@@ -20,7 +22,10 @@ class LLM:
         self.options = {"max_tokens": max_tokens}
         if temperature is not None:
             self.options["temperature"] = temperature
+        if provider.get("reasoning_effort"):
+            self.options["reasoning_effort"] = provider["reasoning_effort"]
         self.url = provider["api_base"].rstrip("/") + "/chat/completions"
+        self.credits_url = provider.get("credits_url")
         self.http = httpx.AsyncClient(
             headers={"Authorization": f"Bearer {provider['api_key']}"},
             timeout=httpx.Timeout(300, connect=15),
@@ -31,6 +36,7 @@ class LLM:
         if tools:
             body["tools"] = tools
 
+        start = time.monotonic()
         for attempt in range(1, ATTEMPTS + 1):
             try:
                 response = await self.http.post(self.url, json=body)
@@ -48,6 +54,12 @@ class LLM:
         data = response.json()
         if not data.get("choices"):
             raise RuntimeError(f"LLM returned no answer: {str(data)[:300]}")
+        usage = data.get("usage") or {}
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+        log.info(
+            "%s: %.1fs, %s tokens in (%s cached), %s out",
+            self.model, time.monotonic() - start, usage.get("prompt_tokens"), cached, usage.get("completion_tokens"),
+        )
         raw = data["choices"][0]["message"]
 
         # Some models put their reasoning inside the text; it is not part of the answer.
@@ -59,3 +71,21 @@ class LLM:
             if raw.get("reasoning_content"):
                 message["reasoning_content"] = raw["reasoning_content"]
         return message
+
+    async def credits(self) -> str:
+        """The credits left, as text. The response format is CommandCode's."""
+        if not self.credits_url:
+            return "The active LLM provider has no credits_url in config.yaml."
+        response = await self.http.get(self.credits_url, timeout=20)
+        response.raise_for_status()
+        data = response.json()
+        credits = data["credits"]
+        lines = [f"**AI credits left: ${sum(credits[k] for k in ('monthlyCredits', 'purchasedCredits', 'freeCredits')):.2f}**"]
+        for key, label in (("fiveHour", "5-hour limit"), ("weekly", "Weekly limit")):
+            window = (data.get("windowLimits") or {}).get(key)
+            if window:
+                left = datetime.fromtimestamp(window["resetAt"] / 1000, timezone.utc) - datetime.now(timezone.utc)
+                hours = max(0, round(left.total_seconds() / 3600))
+                resets = f"{hours // 24}d {hours % 24}h" if hours >= 24 else f"{hours}h"
+                lines.append(f"{label}: ${window['used']:.2f} of ${window['cap']:.2f} used, resets in about {resets}")
+        return "\n".join(lines)

@@ -10,7 +10,10 @@ llm:
     commandcode:
       api_base: "https://api.commandcode.ai/provider/v1"
       api_key: "${COMMANDCODE_API_KEY}"
+      credits_url: "https://api.commandcode.ai/alpha/billing/credits"   # for /credits
       model: "moonshotai/Kimi-K3"
+      router_model: "moonshotai/Kimi-K3.2-Flash"   # small and fast; picks the agent for each message (default: model)
+      reasoning_effort: "low"     # low | medium | high; higher is slower
     openrouter:
       api_base: "https://openrouter.ai/api/v1"
       api_key: "${OPENROUTER_API_KEY}"
@@ -20,16 +23,70 @@ telegram:
   bot_token: "${TELEGRAM_BOT_TOKEN}"
   allow_from:                     # Telegram user ids allowed to talk to the bot (@userinfobot)
     - "${OWNER_TELEGRAM_USER_ID}"
+  group_reply: "auto"             # in groups: "auto" = the router decides if an untagged message is for the bot, "mention" = only when tagged or replied to
 
 # Tools. Add any MCP server that works over HTTP; the name is yours to choose.
 mcp_servers:
   bearon:
-    url: "https://api.bearon.studio/v1/mcp/console"   # or /pos, /otello, /crm, /hrms, /grow, /travel, /edu, /interview
+    url: "https://api.bearon.studio/v1/mcp/bearon?mode=full"   # all business apps; /travel, /edu and /interview are separate servers
     headers:
       x-api-key: "${BEARON_MCP_API_KEY}"
-    # tools: ["tool_a", "tool_b"]   # optional: offer only these tools
+    # Optional: offer only these tools. Everyday ones are listed so the agent calls them directly;
+    # it finds all others through bearon_search_tools. Every tool here adds to the cost of each call.
+    tools:
+      - pos_sales_summary
+      - pos_list_orders
+      - pos_list_pending_orders
+      - otello_revenue_summary
+      - otello_list_bookings
+      - bearon_search_tools
+      - bearon_get_tool_schema
+      - bearon_call_tool
+      - bearon_list_businesses
+      - bearon_select_business
+      - bearon_whoami
+      - bearon_get_playbook
+      - bearon_list_skills
+      - bearon_load_skill
 
-agent:
+# Preset agents. Each has its own instructions and its own conversation. For every message the
+# router picks one by its description; /<name> <message> asks one directly. The first is the default.
+# SYSTEM_PROMPT.md holds the rules they all share.
+agents:
+  general:
+    description: "General questions, daily planning, reminders, anything that fits no other agent"
+    instructions: |
+      You are the general assistant. Help with anything: planning, writing, quick questions, business overviews.
+  engineering:
+    description: "Software and technical questions: design, bugs, infrastructure, estimates"
+    instructions: |
+      You are the senior engineer. Turn requirements into technical plans and help solve technical problems.
+      - Prefer the simplest design that works, and say what you left out.
+      - Name the risks, the dependencies and how to test it.
+      - You cannot see or change code repositories unless a tool for it is available. Say so when it matters.
+  marketing:
+    description: "Website and marketing: site pages, copy, SEO, campaigns, social posts"
+    instructions: |
+      You are the website and marketing lead. Turn product facts into pages and messages people act on.
+      - Start from the audience, their pain point and the one promise that matters.
+      - Give copy that is ready to paste, with two or three variants when tone matters.
+      - Never invent customer quotes, numbers or results. Never publish without approval.
+  sales:
+    description: "Sales and customers: POS summaries, revenue, orders, unpaid bills, bookings, leads, promotions"
+    instructions: |
+      You are the sales lead. Answer from real sales, order and customer data.
+      - For a summary, give total sales, number of orders and money still owed, then the one thing to act on.
+      - Always say which business and which period the numbers cover.
+      - Compare with an earlier period only when asked or when the change is large.
+  product:
+    description: "Product management: feature ideas, priorities, requirements, PRDs, roadmaps"
+    instructions: |
+      You are the product manager. Turn ideas into clear plans.
+      - Work in this order: problem, goals, requirements, success metrics.
+      - Challenge vague requests, and ask at most two questions before you propose something.
+      - Keep facts, assumptions and recommendations apart.
+
+limits:
   max_steps: 30                   # most LLM calls for one message
   compact_after_tokens: 40000     # summarize older messages when a chat passes this (estimate)
 
@@ -38,6 +95,7 @@ system_prompt_file: "SYSTEM_PROMPT.md"   # loaded before every conversation
 data_dir: "./data"               # memory and chat history; keep on a volume
 
 # Daily tasks. `at` is HH:MM in `timezone`; the reply goes to chat_id.
+# Optional `agent` picks who does it (default: the first agent).
 schedules:
   - name: "morning_brief"
     at: "08:00"

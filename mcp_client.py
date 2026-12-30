@@ -20,6 +20,7 @@ class MCPServer:
         self.url = config["url"]
         self.allowed_tools = config.get("tools")  # optional; without it every tool is offered
         self.tools: list[dict] | None = None  # None until connected
+        self.instructions = ""  # how to use the tools, written by the server
         self.session_headers: dict[str, str] = {}
         self.next_id = 0
         self.http = httpx.AsyncClient(
@@ -37,6 +38,7 @@ class MCPServer:
                 "clientInfo": {"name": "temenceo", "version": "1.0"},
             },
         )
+        self.instructions = info.get("instructions") or ""
         self.session_headers["MCP-Protocol-Version"] = info["protocolVersion"]
         await self.request("notifications/initialized", notification=True)
 
@@ -135,6 +137,14 @@ class MCPTools:
                     }
                 )
         return definitions
+
+    def instructions(self) -> str:
+        """What each connected server says about using its tools."""
+        return "\n\n".join(
+            f"## {name} (tool names start with {name}__)\n\n{server.instructions}"
+            for name, server in self.servers.items()
+            if server.instructions
+        )
 
     async def call(self, full_name: str, arguments: dict) -> str:
         if full_name not in self.routes:
